@@ -1,0 +1,5 @@
+.venv
+.chromadb
+.env
+__pycache__
+.env.example

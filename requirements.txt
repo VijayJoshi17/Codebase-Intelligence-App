@@ -1,0 +1,7 @@
+streamlit>=1.32.0
+google-genai>=1.0.0
+chromadb>=0.4.24
+gitpython>=3.1.41
+python-dotenv>=1.0.1
+networkx>=3.0
+pyvis>=0.3.2
