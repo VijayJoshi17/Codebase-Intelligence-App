@@ -30,18 +30,23 @@ class RepoOut(BaseModel):
     chunk_count: int
     edge_count: int
     languages: dict[str, int]
+    embedding_model: str | None
+    needs_reindex: bool = False
     created_at: str
     updated_at: str
     indexed_at: str | None
 
     @classmethod
-    def from_record(cls, record: RepoRecord) -> RepoOut:
-        return cls(full_name=record.full_name, **record.__dict__)
+    def from_record(cls, record: RepoRecord, embedding_id: str | None = None) -> RepoOut:
+        stale = bool(embedding_id and record.embedding_model and record.embedding_model != embedding_id)
+        return cls(full_name=record.full_name, needs_reindex=stale, **record.__dict__)
 
 
 class HealthOut(BaseModel):
     status: Literal["ok"] = "ok"
+    provider: str
     llm_configured: bool
+    llm_message: str | None
     generation_model: str
     embedding_model: str
 

@@ -23,7 +23,7 @@ from app.api.schemas import (
     RepoOut,
     SourceOut,
 )
-from app.core.errors import AppError, RepoNotFound, RepoNotReady
+from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotReady
 from app.services.container import Services
 from app.services.generation import stream_answer
 from app.services.llm import ChatTurn
@@ -38,6 +38,10 @@ MAX_GRAPH_NODES = 600
 
 def get_services(request: Request) -> Services:
     return request.app.state.services
+
+
+def _out(services: Services, record: RepoRecord) -> RepoOut:
+    return RepoOut.from_record(record, services.settings.embedding_id)
 
 
 def _require_repo(services: Services, repo_id: str, ready: bool = True) -> RepoRecord:
@@ -56,8 +60,11 @@ def _require_repo(services: Services, repo_id: str, ready: bool = True) -> RepoR
 
 @router.get("/health", response_model=HealthOut)
 def health(services: Services = Depends(get_services)) -> HealthOut:
+    status = services.llm_status()
     return HealthOut(
-        llm_configured=services.llm_configured,
+        provider=services.settings.provider,
+        llm_configured=status.ready,
+        llm_message=status.message,
         generation_model=services.settings.generation_model,
         embedding_model=services.settings.embedding_model,
     )
@@ -65,19 +72,20 @@ def health(services: Services = Depends(get_services)) -> HealthOut:
 
 @router.get("/repos", response_model=list[RepoOut])
 def list_repos(services: Services = Depends(get_services)) -> list[RepoOut]:
-    return [RepoOut.from_record(r) for r in services.registry.list()]
+    return [_out(services, r) for r in services.registry.list()]
 
 
 @router.post("/repos", response_model=RepoOut, status_code=status.HTTP_202_ACCEPTED)
 def index_repo(body: IndexRequest, services: Services = Depends(get_services)) -> RepoOut:
-    if not services.llm_configured:
-        raise AppError("GEMINI_API_KEY is not configured on the server.")
-    return RepoOut.from_record(services.indexer.submit(body.url, force=body.force))
+    status = services.llm_status()
+    if not status.ready:
+        raise ConfigurationError(status.message or "The language model provider is not available.")
+    return _out(services, services.indexer.submit(body.url, force=body.force))
 
 
 @router.get("/repos/{repo_id}", response_model=RepoOut)
 def get_repo(repo_id: str, services: Services = Depends(get_services)) -> RepoOut:
-    return RepoOut.from_record(_require_repo(services, repo_id, ready=False))
+    return _out(services, _require_repo(services, repo_id, ready=False))
 
 
 @router.delete("/repos/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -148,6 +156,11 @@ def _source_url(record: RepoRecord, path: str, start: int, end: int) -> str:
 def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
     """Streams NDJSON events: ``sources`` once, then ``token``s, then ``done`` (or ``error``)."""
     record = _require_repo(services, repo_id)
+    if record.embedding_model and record.embedding_model != services.settings.embedding_id:
+        raise RepoNotReady(
+            f"This repository was indexed with {record.embedding_model}, but the server now uses "
+            f"{services.settings.embedding_id}. Re-index it to chat."
+        )
     retrieved = services.retriever.retrieve(repo_id, body.question)
     graph = services.graphs.load(repo_id)
 

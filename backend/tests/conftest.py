@@ -85,7 +85,15 @@ def sample_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return replace(Settings(), data_dir=tmp_path / "data", gemini_api_key=None, embedding_batch_size=3)
+    return replace(
+        Settings(),
+        data_dir=tmp_path / "data",
+        llm_provider="auto",
+        gemini_api_key=None,
+        generation_model_override=None,
+        embedding_model_override=None,
+        embedding_batch_size=3,
+    )
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
-import { BrainCircuit, GitBranch, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { BrainCircuit, Cpu, GitBranch, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { relativeTime } from "../lib/format";
-import { BUSY_STATUSES, type Repo } from "../lib/types";
+import { BUSY_STATUSES, type Health, type Repo } from "../lib/types";
 import { ProgressBar, StatusBadge } from "./StatusBadge";
 
 interface Props {
@@ -15,11 +15,14 @@ interface Props {
   open: boolean;
   onClose: () => void;
   disabled: boolean;
+  health: Health | null;
 }
+
+const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama (local)", gemini: "Gemini" };
 
 const URL_PATTERN = /^(https?:\/\/)?(www\.)?github\.com\/[\w.-]+\/[\w.-]+/i;
 
-export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelete, onReindex, open, onClose, disabled }: Props) {
+export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelete, onReindex, open, onClose, disabled, health }: Props) {
   const [url, setUrl] = useState("");
   const [force, setForce] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -138,6 +141,16 @@ export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelet
           );
         })}
       </nav>
+
+      {health && (
+        <footer className="sidebar-footer" title={`Embeddings: ${health.embedding_model}`}>
+          <Cpu size={14} />
+          <span>
+            {PROVIDER_LABELS[health.provider] ?? health.provider} · <span className="mono">{health.generation_model}</span>
+          </span>
+          <span className={`dot ${health.llm_configured ? "ok" : "bad"}`} aria-label={health.llm_configured ? "available" : "unavailable"} />
+        </footer>
+      )}
     </aside>
   );
 }

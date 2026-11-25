@@ -20,6 +20,7 @@ from app.core.errors import AppError
 from app.services.container import Services, build_services
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # don't log every Ollama request
 
 # Built frontend (``npm run build`` in ../frontend). Served by the API in production.
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"

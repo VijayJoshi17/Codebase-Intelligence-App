@@ -34,12 +34,17 @@ export default function App() {
   const [explorerPath, setExplorerPath] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
+  const checkHealth = useCallback(() => {
     api
       .health()
-      .then(setHealth)
+      .then((h) => {
+        setHealth(h);
+        setHealthError(null);
+      })
       .catch((e) => setHealthError(e instanceof Error ? e.message : String(e)));
   }, []);
+
+  useEffect(checkHealth, [checkHealth]);
 
   useEffect(() => {
     const onHash = () => setRoute(readHash());
@@ -116,6 +121,7 @@ export default function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         disabled={!!llmMissing}
+        health={health}
       />
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
 
@@ -131,7 +137,13 @@ export default function App() {
           <div className="banner error">
             <AlertTriangle size={16} />
             Cannot reach the API server ({healthError ?? error}). Is the backend running on port 8000?
-            <button className="button small" onClick={() => void refresh()}>
+            <button
+              className="button small"
+              onClick={() => {
+                checkHealth();
+                void refresh();
+              }}
+            >
               Retry
             </button>
           </div>
@@ -139,9 +151,10 @@ export default function App() {
         {llmMissing && (
           <div className="banner warning">
             <AlertTriangle size={16} />
-            <span>
-              <strong>GEMINI_API_KEY</strong> is not set on the server. Add it to <code>backend/.env</code> and restart the backend to index and chat.
-            </span>
+            <span>{health.llm_message ?? "The language model provider is not available."}</span>
+            <button className="button small" onClick={checkHealth}>
+              Check again
+            </button>
           </div>
         )}
 
@@ -152,6 +165,18 @@ export default function App() {
         ) : (
           <>
             <RepoHeader repo={selected} />
+            {selected.needs_reindex && (
+              <div className="banner warning">
+                <AlertTriangle size={16} />
+                <span>
+                  This repository was indexed with <code>{selected.embedding_model}</code>. The server now uses a different embedding model, so re-index it to
+                  chat.
+                </span>
+                <button className="button small" onClick={() => void handleReindex(selected)} disabled={!!llmMissing}>
+                  Re-index
+                </button>
+              </div>
+            )}
             <div className="tabs" role="tablist">
               {TABS.map(({ id, label, icon: Icon }) => (
                 <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => navigate({ repoId: selected.id, tab: id })}>

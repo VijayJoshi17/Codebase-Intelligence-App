@@ -16,6 +16,8 @@ export interface Repo {
   chunk_count: number;
   edge_count: number;
   languages: Record<string, number>;
+  embedding_model: string | null;
+  needs_reindex: boolean;
   created_at: string;
   updated_at: string;
   indexed_at: string | null;
@@ -23,7 +25,9 @@ export interface Repo {
 
 export interface Health {
   status: "ok";
+  provider: "gemini" | "ollama" | string;
   llm_configured: boolean;
+  llm_message: string | null;
   generation_model: string;
   embedding_model: string;
 }

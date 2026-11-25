@@ -52,7 +52,8 @@ class Indexer:
         existing = self.registry.get(ref.repo_id)
         if existing and existing.is_busy:
             return existing
-        if existing and existing.status == "ready" and not force:
+        same_embeddings = existing is not None and existing.embedding_model in (None, self.settings.embedding_id)
+        if existing and existing.status == "ready" and same_embeddings and not force:
             return existing  # already indexed: no need to clone again
 
         record = self.registry.upsert(
@@ -127,4 +128,6 @@ class Indexer:
             self.store.add(repo_id, batch, embeddings)
             self.registry.update(repo_id, persist=False, progress_done=start + len(batch))
 
-        self.registry.update(repo_id, status="ready", indexed_at=now_iso(), message=None)
+        self.registry.update(
+            repo_id, status="ready", indexed_at=now_iso(), message=None, embedding_model=self.settings.embedding_id
+        )

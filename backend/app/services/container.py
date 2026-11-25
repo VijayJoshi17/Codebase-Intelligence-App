@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from app.core.config import Settings
 from app.services.graph import GraphStore
 from app.services.indexer import Indexer
-from app.services.llm import Embedder, GeminiProvider, Generator
+from app.services.llm import Embedder, Generator, ProviderStatus, build_provider
 from app.services.registry import RepoRegistry
 from app.services.retrieval import Retriever
 from app.services.vector_store import VectorStore
@@ -24,9 +24,10 @@ class Services:
     retriever: Retriever
     indexer: Indexer
 
-    @property
-    def llm_configured(self) -> bool:
-        return bool(self.settings.gemini_api_key) or not isinstance(self.embedder, GeminiProvider)
+    def llm_status(self) -> ProviderStatus:
+        """Whether the configured provider can be used right now (key set / Ollama running + models pulled)."""
+        status = getattr(self.embedder, "status", None)
+        return status() if callable(status) else ProviderStatus(True)
 
 
 def build_services(
@@ -35,7 +36,7 @@ def build_services(
     generator: Generator | None = None,
     clone=None,
 ) -> Services:
-    provider = GeminiProvider(settings)
+    provider = build_provider(settings)
     embedder = embedder or provider
     generator = generator or provider
 

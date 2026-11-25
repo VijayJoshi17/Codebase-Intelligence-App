@@ -33,6 +33,7 @@ class RepoRecord:
     chunk_count: int = 0
     edge_count: int = 0
     languages: dict[str, int] = field(default_factory=dict)
+    embedding_model: str | None = None  # Settings.embedding_id used to index this repo
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
     indexed_at: str | None = None
