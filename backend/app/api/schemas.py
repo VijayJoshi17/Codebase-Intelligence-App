@@ -61,6 +61,8 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
+    # fast: one GraphRAG retrieval pass. deep: an agent researches with tools first (slower).
+    mode: Literal["fast", "deep"] = "fast"
     history: list[ChatMessage] = Field(default_factory=list, max_length=50)
 
 

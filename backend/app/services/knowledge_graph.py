@@ -303,9 +303,13 @@ def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_gra
         elif file.language in _CODE_LANGUAGES:
             extracted.extend(_generic_symbols(file))
 
+    # A name defined more than once (typing.overload stubs, conditional definitions) keeps its
+    # longest definition, which is the real implementation rather than a one-line stub.
     symbols: dict[str, Symbol] = {}
     for sym, _ in extracted:
-        symbols.setdefault(sym.id, sym)
+        current = symbols.get(sym.id)
+        if current is None or (sym.end_line - sym.start_line) > (current.end_line - current.start_line):
+            symbols[sym.id] = sym
 
     # Link each symbol to the smallest chunk that contains its first line.
     chunks_by_path: dict[str, list[Chunk]] = defaultdict(list)

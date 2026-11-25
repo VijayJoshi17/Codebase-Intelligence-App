@@ -8,6 +8,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 
 - **Runs fully locally** with [Ollama](https://ollama.com): no API key and no cost, and your code never leaves your machine. Gemini is supported as an optional cloud provider.
 - **Chat** with streaming answers, conversation memory, stop/clear, and sources linked to the exact lines on GitHub.
+- **Agentic RAG (Deep mode)**: an agent researches before answering. It searches the code, looks up symbols, reads line ranges, follows callers and callees, and lists modules, deciding each next step from what it found. Every step streams into the answer as a clickable trace. Fast mode (one GraphRAG pass) stays the default.
 - **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
@@ -36,6 +37,16 @@ GraphRAG ([Edge et al., 2024](https://arxiv.org/abs/2404.16130)) builds a knowle
 | Global search | The module summaries closest to the question, more of them for broad questions | `services/retrieval.py` |
 
 Extracting the graph needs no LLM calls, so it's fast even for large repos. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
+
+## Deep mode (Agentic RAG)
+
+Switch **Fast / Deep** under the question box. Deep mode runs a short research loop instead of a single retrieval pass:
+
+1. The model gets eight tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
+2. It calls tools, reads the results and decides what to look at next, up to `AGENT_MAX_STEPS` (6) calls.
+3. It answers from what it read, and everything it read becomes the answer's sources. If it runs out of steps, the answer is written from the gathered evidence. If it tries to answer without looking anything up, a search runs first so the answer is grounded.
+
+Gemini and Ollama models with tool support (such as `qwen2.5-coder` and `llama3.1`) use native tool calling. Models without it fall back automatically to a plain-text JSON protocol. Deep answers take several model calls, so expect them to be a few times slower than Fast, especially with local models. Use Deep for multi-step questions like "how does a request get from the route to the database?".
 
 ## Architecture
 
@@ -70,6 +81,7 @@ backend/
       vector_store.py     ChromaDB (cosine) persistence
       keyword_search.py   BM25 for code identifiers
       retrieval.py        Hybrid search + GraphRAG local and global search
+      agent.py            Agentic RAG: tools and the research loop (Deep mode)
       generation.py       Prompt building + streamed answers
       registry.py         Persistent repo list and indexing status
       indexer.py          Background indexing pipeline
@@ -166,6 +178,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
 | `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
+| `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
 
 Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.
 
@@ -189,7 +202,7 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
 | `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
-| `POST` | `/api/repos/{id}/chat` | `{question, history}`: NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
+| `POST` | `/api/repos/{id}/chat` | `{question, history, mode}` (`mode` is `fast` or `deep`; deep also streams a `step` event per tool call): NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
 
 ## Development
 

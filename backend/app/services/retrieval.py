@@ -36,7 +36,7 @@ _IDENT_RE = re.compile(r"[A-Za-z_][\w.]*[\w]")
 @dataclass(frozen=True)
 class RetrievedChunk:
     chunk: StoredChunk
-    match: str  # semantic | keyword | hybrid | graph | related
+    match: str  # semantic | keyword | hybrid | graph | related | agent
     similarity: float | None  # cosine similarity when known
     note: str | None = None  # why a graph chunk was added, e.g. "called by Signer.sign"
 
@@ -127,12 +127,22 @@ class Retriever:
         if kg:
             result.chunks.extend(self._local_graph(question, kg, hits, by_id))
             result.communities = self._global_graph(question, kg, query_embedding, result.chunks)
-            result.relations = self._relations(kg, result.chunks)
+            result.relations = self.relations(kg, result.chunks)
         result.chunks.extend(self._related(repo_id, query_embedding, result.chunks))
         return result
 
+    def search(self, repo_id: str, query: str, limit: int) -> list[RetrievedChunk]:
+        """Hybrid search only (no graph expansion); used by the agent's search tool."""
+        bm25, by_id = self.keyword_cache.get(repo_id)
+        return self._hybrid(repo_id, query, self.embedder.embed_query(query), bm25, by_id, limit)
+
+    def chunks_by_id(self, repo_id: str) -> dict[str, StoredChunk]:
+        return self.keyword_cache.get(repo_id)[1]
+
     # -- 1. hybrid search ------------------------------------------------
-    def _hybrid(self, repo_id, question, query_embedding, bm25, by_id) -> list[RetrievedChunk]:
+    def _hybrid(
+        self, repo_id, question, query_embedding, bm25, by_id, limit: int | None = None
+    ) -> list[RetrievedChunk]:
         pool = self.settings.candidate_pool
         semantic = self.store.query(repo_id, query_embedding, pool)
         keyword = bm25.search(question, pool)
@@ -148,7 +158,7 @@ class Retriever:
         chunks_by_id = {**by_id, **{chunk.id: chunk for chunk, _ in semantic}}
 
         results = []
-        for chunk_id in sorted(fused, key=fused.get, reverse=True)[: self.settings.top_k]:
+        for chunk_id in sorted(fused, key=fused.get, reverse=True)[: limit or self.settings.top_k]:
             if chunk_id not in chunks_by_id:
                 continue
             in_sem, in_kw = chunk_id in similarity, chunk_id in keyword_ids
@@ -221,7 +231,7 @@ class Retriever:
 
         return sorted(kg.communities, key=score, reverse=True)[:k]
 
-    def _relations(self, kg: KnowledgeGraph, chunks: list[RetrievedChunk], limit: int = 30) -> list[str]:
+    def relations(self, kg: KnowledgeGraph, chunks: list[RetrievedChunk], limit: int = 30) -> list[str]:
         present: dict[str, Symbol] = {}
         for item in chunks:
             for sym in kg.symbols_in(item.chunk.path, item.chunk.start_line, item.chunk.end_line):

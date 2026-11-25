@@ -1,5 +1,5 @@
 import { readNdjson } from "./ndjson";
-import type { ChatEvent, Chunk, GraphData, Health, Repo, RepoFile } from "./types";
+import type { ChatEvent, ChatMode, Chunk, GraphData, Health, Repo, RepoFile } from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
@@ -52,11 +52,12 @@ export const api = {
     question: string,
     history: { role: "user" | "assistant"; content: string }[],
     signal?: AbortSignal,
+    mode: ChatMode = "fast",
   ): AsyncGenerator<ChatEvent> {
     const response = await fetch(`${BASE}/api/repos/${enc(id)}/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, history }),
+      body: JSON.stringify({ question, history, mode }),
       signal,
     });
     if (!response.ok || !response.body) throw await errorFrom(response);

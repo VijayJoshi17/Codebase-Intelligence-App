@@ -156,3 +156,24 @@ def test_broad_questions_use_module_summaries_not_call_neighbours(client):
     first = json.loads(response.text.splitlines()[0])
     assert not [s for s in first["sources"] if s["match"] == "graph"]
     assert first["modules"]
+
+
+def test_overload_stubs_do_not_hide_the_implementation():
+    code = (
+        "import typing as t\n\n\n"
+        "class Signer:\n"
+        "    @t.overload\n"
+        "    def unsign(self, value: str) -> str: ...\n\n"
+        "    @t.overload\n"
+        "    def unsign(self, value: bytes) -> bytes: ...\n\n"
+        "    def unsign(self, value):\n"
+        "        checked = self.verify(value)\n"
+        "        return checked\n\n"
+        "    def verify(self, value):\n"
+        "        return value\n"
+    )
+    files = _files({"signer.py": code})
+    kg = build_knowledge_graph(files, chunk_files(files), build_graph(files))
+    unsign = kg.find("Signer.unsign")[0]
+    assert (unsign.start_line, unsign.end_line) == (11, 13)
+    assert [kg.symbols[c].qualname for c in kg.callees(unsign.id)] == ["Signer.verify"]

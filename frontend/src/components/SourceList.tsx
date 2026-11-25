@@ -9,6 +9,7 @@ const MATCH_LABELS: Record<Source["match"], string> = {
   keyword: "name",
   graph: "call graph",
   related: "imports",
+  agent: "read by agent",
 };
 
 const basename = (path: string) => path.split("/").pop() ?? path;
@@ -33,7 +34,7 @@ export function SourceList({ sources, modules = [], onOpen, active }: Props) {
       <button className="sources-summary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <ChevronRight size={14} className="chevron" />
         <span>
-          {sources.length} sources
+          {sources.length} {sources.length === 1 ? "source" : "sources"}
           {modules.length > 0 && ` · ${modules.length} ${modules.length === 1 ? "module" : "modules"}`}
           <span className="muted">
             {" "}

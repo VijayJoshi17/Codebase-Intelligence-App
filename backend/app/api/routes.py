@@ -29,6 +29,7 @@ from app.services.container import Services
 from app.services.generation import stream_answer
 from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
+from app.services.retrieval import Retrieval
 from app.services.scanner import detect_language
 
 log = logging.getLogger(__name__)
@@ -163,19 +164,7 @@ def _source_url(record: RepoRecord, path: str, start: int, end: int) -> str:
     return f"{record.url}/blob/{record.commit or 'HEAD'}/{path}#L{start}-L{end}"
 
 
-@router.post("/repos/{repo_id}/chat")
-def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
-    """Streams NDJSON events: ``sources`` once (code chunks and the module summaries used),
-    then ``token``s, then ``done`` (or ``error``)."""
-    record = _require_repo(services, repo_id)
-    if record.embedding_model and record.embedding_model != services.settings.embedding_id:
-        raise RepoNotReady(
-            f"This repository was indexed with {record.embedding_model}, but the server now uses "
-            f"{services.settings.embedding_id}. Re-index it to chat."
-        )
-    retrieval = services.retriever.retrieve(repo_id, body.question)
-    graph = services.graphs.load(repo_id)
-
+def _sources_event(record: RepoRecord, retrieval: Retrieval) -> str:
     sources = [
         SourceOut(
             id=r.chunk.id,
@@ -194,21 +183,51 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
         for r in retrieval.chunks
     ]
     modules = [_module_out(c).model_dump() for c in retrieval.communities]
+    return json.dumps({"type": "sources", "sources": sources, "modules": modules}) + "\n"
+
+
+@router.post("/repos/{repo_id}/chat")
+def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
+    """Streams NDJSON events, then ``done`` (or ``error``).
+
+    * fast mode: ``sources`` (code chunks and module summaries from GraphRAG), then ``token``s.
+    * deep mode: one ``step`` per tool call the agent makes, then ``sources`` (everything it read),
+      then ``token``s.
+    """
+    record = _require_repo(services, repo_id)
+    if record.embedding_model and record.embedding_model != services.settings.embedding_id:
+        raise RepoNotReady(
+            f"This repository was indexed with {record.embedding_model}, but the server now uses "
+            f"{services.settings.embedding_id}. Re-index it to chat."
+        )
+    graph = services.graphs.load(repo_id)
     history = [ChatTurn(m.role, m.content) for m in body.history]
 
+    def fast() -> Iterator[str]:
+        retrieval = services.retriever.retrieve(repo_id, body.question)
+        yield _sources_event(record, retrieval)
+        for token in stream_answer(
+            services.generator,
+            record.full_name,
+            body.question,
+            retrieval,
+            graph,
+            history,
+            services.settings.history_turns,
+        ):
+            yield json.dumps({"type": "token", "text": token}) + "\n"
+
+    def deep() -> Iterator[str]:
+        kg = services.knowledge.load(repo_id)
+        for event in services.agent.run(repo_id, record.full_name, body.question, history, kg, graph):
+            if event["type"] == "sources":
+                yield _sources_event(record, event["retrieval"])
+            else:
+                yield json.dumps(event) + "\n"
+
     def events() -> Iterator[str]:
-        yield json.dumps({"type": "sources", "sources": sources, "modules": modules}) + "\n"
         try:
-            for token in stream_answer(
-                services.generator,
-                record.full_name,
-                body.question,
-                retrieval,
-                graph,
-                history,
-                services.settings.history_turns,
-            ):
-                yield json.dumps({"type": "token", "text": token}) + "\n"
+            yield from (deep() if body.mode == "deep" else fast())
         except AppError as exc:
             yield json.dumps({"type": "error", "message": exc.message}) + "\n"
             return

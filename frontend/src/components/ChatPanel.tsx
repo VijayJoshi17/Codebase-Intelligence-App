@@ -2,8 +2,10 @@ import { AlertCircle, ArrowUp, CornerDownLeft, Eraser, Square } from "lucide-rea
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "../hooks/useChat";
 import { api } from "../lib/api";
+import { safeStorage } from "../lib/format";
 import type { Citation } from "../lib/highlight";
-import type { ChatMessage, Repo } from "../lib/types";
+import type { ChatMessage, ChatMode, Repo } from "../lib/types";
+import { AgentTrace } from "./AgentTrace";
 import { Markdown } from "./Markdown";
 import { SourceList } from "./SourceList";
 import { SourcePeek } from "./SourcePeek";
@@ -47,6 +49,11 @@ export function ChatPanel({ repo }: { repo: Repo }) {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestions = useSuggestions(repo);
+  const [mode, setModeState] = useState<ChatMode>(() => safeStorage.get<ChatMode>("codeintel.mode", "fast"));
+  const setMode = (next: ChatMode) => {
+    setModeState(next);
+    safeStorage.set("codeintel.mode", next);
+  };
 
   useEffect(() => {
     const el = scroller.current;
@@ -62,7 +69,7 @@ export function ChatPanel({ repo }: { repo: Repo }) {
 
   const submit = (text = draft) => {
     if (!text.trim() || busy) return;
-    void send(text);
+    void send(text, mode);
     setDraft("");
   };
 
@@ -107,6 +114,13 @@ export function ChatPanel({ repo }: { repo: Repo }) {
                     <p className="question">{question.content}</p>
                     {answer && (
                       <div className="answer">
+                        {answer.mode === "deep" && (answer.steps?.length || answer.pending) ? (
+                          <AgentTrace
+                            steps={answer.steps ?? []}
+                            live={!!answer.pending && !answer.content}
+                            onOpen={(citation) => setPeek({ citation, message: answer })}
+                          />
+                        ) : null}
                         {answer.sources && (
                           <SourceList sources={answer.sources} modules={answer.modules} active={peek?.message.id === answer.id ? peek.citation : null} onOpen={(citation) => setPeek({ citation, message: answer })} />
                         )}
@@ -115,7 +129,8 @@ export function ChatPanel({ repo }: { repo: Repo }) {
                             <Markdown text={answer.content} onCite={(citation) => setPeek({ citation, message: answer })} />
                           </div>
                         ) : (
-                          answer.pending && <p className="muted pending">{answer.sources ? `Reading ${answer.sources.length} sources` : `Searching ${repo.chunk_count} chunks`}</p>
+                          answer.pending &&
+                          answer.mode !== "deep" && <p className="muted pending">{answer.sources ? `Reading ${answer.sources.length} sources` : `Searching ${repo.chunk_count} chunks`}</p>
                         )}
                         {answer.error && (
                           <p className="answer-error">
@@ -143,6 +158,26 @@ export function ChatPanel({ repo }: { repo: Repo }) {
               aria-label="Question"
             />
             <div className="composer-bar">
+              <div className="segmented small mode-switch" role="radiogroup" aria-label="Answer mode">
+                <button
+                  role="radio"
+                  aria-checked={mode === "fast"}
+                  className={mode === "fast" ? "active" : ""}
+                  onClick={() => setMode("fast")}
+                  title="One retrieval pass over the code graph, then answer. Quickest."
+                >
+                  Fast
+                </button>
+                <button
+                  role="radio"
+                  aria-checked={mode === "deep"}
+                  className={mode === "deep" ? "active" : ""}
+                  onClick={() => setMode("deep")}
+                  title="An agent searches, reads code and follows calls before answering. Slower, better for multi-step questions."
+                >
+                  Deep
+                </button>
+              </div>
               <span className="hint muted">
                 <kbd>Enter</kbd> send <kbd>Shift</kbd>
                 <kbd>Enter</kbd> new line

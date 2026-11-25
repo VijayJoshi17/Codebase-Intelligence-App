@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.core.config import Settings
+from app.services.agent import Agent
 from app.services.graph import GraphStore
 from app.services.indexer import Indexer
 from app.services.knowledge_graph import KnowledgeGraphStore
@@ -25,6 +26,7 @@ class Services:
     generator: Generator
     retriever: Retriever
     indexer: Indexer
+    agent: Agent
 
     def llm_status(self) -> ProviderStatus:
         """Whether the configured provider can be used right now (key set / Ollama running + models pulled)."""
@@ -59,4 +61,5 @@ def build_services(
         on_indexed=retriever.invalidate,
         **indexer_kwargs,
     )
-    return Services(settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer)
+    agent = Agent(settings, retriever, store, generator)
+    return Services(settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer, agent)

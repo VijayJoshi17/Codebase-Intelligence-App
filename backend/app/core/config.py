@@ -79,6 +79,9 @@ class Settings:
     graph_summary_limit: int = field(default_factory=lambda: _int("GRAPH_SUMMARY_LIMIT", 24))
     history_turns: int = field(default_factory=lambda: _int("HISTORY_TURNS", 6))
 
+    # --- Agentic (Deep) mode ---
+    agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 6))
+
     # --- HTTP ---
     cors_origins: list[str] = field(
         default_factory=lambda: _list("CORS_ORIGINS", ["http://localhost:5173", "http://127.0.0.1:5173"])

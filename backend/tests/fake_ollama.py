@@ -13,6 +13,8 @@ class FakeOllama:
     def __init__(self, models=("qwen2.5-coder:7b", "nomic-embed-text:latest"), reply="Hello from Ollama."):
         self.models = list(models)
         self.reply = reply
+        self.tool_replies: list[dict] = []  # scripted non-streaming replies to /api/chat with tools
+        self.no_tools = False  # simulate a model without tool support
         self.requests: list[dict] = []
         self.embedder = FakeEmbedder()
         self.down = False
@@ -36,6 +38,12 @@ class FakeOllama:
         if request.url.path == "/api/embed":
             inputs = body["input"] if isinstance(body["input"], list) else [body["input"]]
             return httpx.Response(200, json={"model": model, "embeddings": [self.embedder._vector(t) for t in inputs]})
+
+        if request.url.path == "/api/chat" and body.get("tools"):
+            if self.no_tools:
+                return httpx.Response(400, json={"error": f"registry.ollama.ai/library/{model} does not support tools"})
+            message = self.tool_replies.pop(0) if self.tool_replies else {"role": "assistant", "content": "Done."}
+            return httpx.Response(200, json={"model": model, "message": message, "done": True})
 
         if request.url.path == "/api/chat":
             words = self.reply.split(" ")

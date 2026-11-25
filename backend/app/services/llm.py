@@ -11,7 +11,7 @@ import logging
 import random
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Protocol, TypeVar
 
@@ -35,6 +35,46 @@ class Embedder(Protocol):
 
 class Generator(Protocol):
     def stream(self, system: str, history: list[ChatTurn], prompt: str) -> Iterator[str]: ...
+
+
+# -- tool calling (used by the Deep / agentic mode) --------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    parameters: dict  # JSON Schema for the arguments object
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass
+class AgentMessage:
+    role: str  # user | assistant | tool
+    content: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    tool_name: str | None = None  # for role == "tool"
+    tool_call_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentReply:
+    text: str
+    tool_calls: list[ToolCall]
+
+
+class ToolsUnsupported(Exception):
+    """The configured model can't do native tool calling; the agent falls back to a JSON protocol."""
+
+
+class ToolCaller(Protocol):
+    def chat_tools(self, system: str, messages: list[AgentMessage], tools: list[ToolSpec]) -> AgentReply: ...
 
 
 @dataclass(frozen=True)
@@ -121,6 +161,55 @@ class GeminiProvider:
         for event in stream:
             if event.text:
                 yield event.text
+
+    def chat_tools(self, system: str, messages: list[AgentMessage], tools: list[ToolSpec]) -> AgentReply:
+        from google.genai import types
+
+        contents: list = []
+        for m in messages:
+            if m.role == "tool":
+                part = types.Part.from_function_response(name=m.tool_name or "tool", response={"result": m.content})
+                # Consecutive tool results belong in one turn.
+                if (
+                    contents
+                    and contents[-1].role == "user"
+                    and getattr(contents[-1].parts[0], "function_response", None)
+                ):
+                    contents[-1].parts.append(part)
+                else:
+                    contents.append(types.Content(role="user", parts=[part]))
+            elif m.role == "assistant":
+                parts = [types.Part(text=m.content)] if m.content else []
+                parts += [
+                    types.Part(function_call=types.FunctionCall(name=c.name, args=c.arguments, id=c.id))
+                    for c in m.tool_calls
+                ]
+                contents.append(types.Content(role="model", parts=parts or [types.Part(text="")]))
+            else:
+                contents.append(types.Content(role="user", parts=[types.Part(text=m.content)]))
+
+        declarations = [
+            types.FunctionDeclaration(name=t.name, description=t.description, parameters_json_schema=t.parameters)
+            for t in tools
+        ]
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=0.1,
+            tools=[types.Tool(function_declarations=declarations)],
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        response = with_retries(
+            lambda: self.client.models.generate_content(
+                model=self.settings.generation_model, contents=contents, config=config
+            )
+        )
+        calls = [
+            ToolCall(id=fc.id or f"call_{i}", name=fc.name, arguments=dict(fc.args or {}))
+            for i, fc in enumerate(response.function_calls or [])
+        ]
+        parts = response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []
+        text = "".join(p.text for p in (parts or []) if getattr(p, "text", None))
+        return AgentReply(text=text, tool_calls=calls)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +360,61 @@ class OllamaProvider:
                 f"Ollama took longer than {self.settings.ollama_timeout}s to answer. "
                 "Try a smaller model or raise OLLAMA_TIMEOUT."
             ) from exc
+
+    def chat_tools(self, system: str, messages: list[AgentMessage], tools: list[ToolSpec]) -> AgentReply:
+        import httpx
+
+        model = self.settings.generation_model
+        payload = {
+            "model": model,
+            "messages": _ollama_tool_messages(system, messages),
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {"name": t.name, "description": t.description, "parameters": t.parameters},
+                }
+                for t in tools
+            ],
+            "stream": False,
+            "keep_alive": self.settings.ollama_keep_alive,
+            "options": {"temperature": 0.1, "num_ctx": self.settings.ollama_num_ctx},
+        }
+        try:
+            response = self.client.post("/api/chat", json=payload)
+        except httpx.ConnectError as exc:
+            raise self._unreachable() from exc
+        except httpx.ReadTimeout as exc:
+            raise AppError(f"Ollama took longer than {self.settings.ollama_timeout}s to answer.") from exc
+        if response.status_code >= 400 and "does not support tools" in response.text:
+            raise ToolsUnsupported(model)
+        self._raise_for_status(response, model)
+        message = response.json().get("message") or {}
+        calls = []
+        for i, call in enumerate(message.get("tool_calls") or []):
+            fn = call.get("function") or {}
+            args = fn.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {}
+            calls.append(ToolCall(id=call.get("id") or f"call_{i}", name=fn.get("name", ""), arguments=args))
+        return AgentReply(text=message.get("content") or "", tool_calls=calls)
+
+
+def _ollama_tool_messages(system: str, messages: list[AgentMessage]) -> list[dict]:
+    out: list[dict] = [{"role": "system", "content": system}]
+    for m in messages:
+        if m.role == "assistant":
+            entry: dict = {"role": "assistant", "content": m.content}
+            if m.tool_calls:
+                entry["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls]
+            out.append(entry)
+        elif m.role == "tool":
+            out.append({"role": "tool", "content": m.content, "tool_name": m.tool_name})
+        else:
+            out.append({"role": "user", "content": m.content})
+    return out
 
 
 def build_provider(settings: Settings) -> GeminiProvider | OllamaProvider:

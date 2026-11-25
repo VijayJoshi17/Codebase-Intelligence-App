@@ -35,7 +35,19 @@ export interface Health {
   embedding_model: string;
 }
 
-export type MatchType = "semantic" | "keyword" | "hybrid" | "graph" | "related";
+export type MatchType = "semantic" | "keyword" | "hybrid" | "graph" | "related" | "agent";
+
+export type ChatMode = "fast" | "deep";
+
+/** One tool call made by the agent in Deep mode. */
+export interface AgentStep {
+  index: number;
+  tool: string;
+  title: string;
+  detail: string;
+  location: { path: string; start: number; end: number } | null;
+  error: boolean;
+}
 
 export interface Source {
   id: string;
@@ -58,12 +70,15 @@ export interface ChatMessage {
   content: string;
   sources?: Source[];
   modules?: Module[];
+  steps?: AgentStep[];
+  mode?: ChatMode;
   error?: string;
   pending?: boolean;
 }
 
 export type ChatEvent =
   | { type: "sources"; sources: Source[]; modules?: Module[] }
+  | { type: "step"; step: AgentStep }
   | { type: "token"; text: string }
   | { type: "done" }
   | { type: "error"; message: string };
