@@ -22,6 +22,22 @@ class ClonedRepo:
     branch: str | None
 
 
+_NOT_FOUND_HINTS = ("not found", "authentication failed", "could not read username", "invalid username or token")
+
+
+def describe_clone_error(full_name: str, stderr: str, has_token: bool) -> str:
+    """Turn git's stderr into a message a person can act on."""
+    lowered = stderr.lower()
+    if any(hint in lowered for hint in _NOT_FOUND_HINTS):
+        if has_token:
+            return f"Couldn't clone {full_name}. Check the name, and that GITHUB_TOKEN can read this repository."
+        return f"Couldn't find {full_name} on GitHub. Check the name. If it's private, set GITHUB_TOKEN on the server."
+    if "could not resolve host" in lowered or "unable to access" in lowered:
+        return f"Couldn't reach GitHub to clone {full_name}. Check the server's internet connection."
+    detail = stderr.strip().splitlines()[-1] if stderr.strip() else "unknown error"
+    return f"Couldn't clone {full_name}: {detail[-200:]}"
+
+
 def _authenticated_url(ref: RepoRef, token: str | None) -> str:
     if not token:
         return ref.clone_url
@@ -43,8 +59,8 @@ def cloned_repo(ref: RepoRef, token: str | None = None) -> Iterator[ClonedRepo]:
             )
         except GitCommandError as exc:
             # Never leak the token through the error message.
-            message = str(exc.stderr or exc).replace(token or "\0", "***").strip()
-            raise CloneError(f"Could not clone {ref.full_name}: {message[-300:]}") from exc
+            stderr = str(exc.stderr or exc).replace(token or "\0", "***")
+            raise CloneError(describe_clone_error(ref.full_name, stderr, bool(token))) from exc
 
         try:
             branch = repo.active_branch.name

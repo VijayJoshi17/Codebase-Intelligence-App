@@ -1,24 +1,18 @@
-import { AlertTriangle, BrainCircuit, FolderTree, Menu, MessageSquare, Network, RefreshCw } from "lucide-react";
+import { AlertTriangle, Menu } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "./components/ChatPanel";
 import { ExplorerPanel } from "./components/ExplorerPanel";
-import { RepoHeader } from "./components/RepoHeader";
+import { IndexingView } from "./components/IndexingView";
+import { LogoMark } from "./components/Logo";
+import { RepoHeader, type Tab, TABS } from "./components/RepoHeader";
 import { Sidebar } from "./components/Sidebar";
-import { ProgressBar, StatusBadge } from "./components/StatusBadge";
+import { Welcome } from "./components/Welcome";
 import { useRepos } from "./hooks/useRepos";
 import { api } from "./lib/api";
-import { STATUS_LABELS } from "./lib/format";
 import type { Health, Repo } from "./lib/types";
 
-// vis-network is large, so the graph tab is loaded on demand.
+// vis-network is large, so the graph view is loaded on demand.
 const GraphPanel = lazy(() => import("./components/GraphPanel").then((m) => ({ default: m.GraphPanel })));
-
-type Tab = "chat" | "graph" | "explorer";
-const TABS: { id: Tab; label: string; icon: typeof MessageSquare }[] = [
-  { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "graph", label: "Dependency graph", icon: Network },
-  { id: "explorer", label: "Chunk explorer", icon: FolderTree },
-];
 
 /** Location hash is `#/<repo-id>/<tab>` so a refresh or shared link reopens the same view. */
 function readHash(): { repoId: string | null; tab: Tab } {
@@ -78,7 +72,7 @@ export default function App() {
   };
 
   const handleDelete = async (repo: Repo) => {
-    if (!window.confirm(`Delete the index for ${repo.full_name}? You can re-index it later.`)) return;
+    if (!window.confirm(`Delete the index for ${repo.full_name}? You can index it again later.`)) return;
     try {
       await deleteRepo(repo.id);
     } catch (e) {
@@ -103,7 +97,7 @@ export default function App() {
     [repoId, navigate],
   );
 
-  const llmMissing = health && !health.llm_configured;
+  const llmMissing = !!health && !health.llm_configured;
 
   return (
     <div className="layout">
@@ -120,25 +114,26 @@ export default function App() {
         onReindex={handleReindex}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        disabled={!!llmMissing}
+        disabled={llmMissing}
         health={health}
       />
       {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
 
       <main className="main">
-        <div className="topbar">
-          <button className="icon-button menu-button" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
+        <div className="mobile-bar">
+          <button className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
             <Menu size={18} />
           </button>
-          {selected && <span className="topbar-title">{selected.full_name}</span>}
+          <LogoMark size={18} />
+          <span className="mobile-title">{selected ? selected.full_name : "Codebase Intelligence"}</span>
         </div>
 
         {(healthError || error) && (
-          <div className="banner error">
+          <div className="notice negative">
             <AlertTriangle size={16} />
-            Cannot reach the API server ({healthError ?? error}). Is the backend running on port 8000?
+            <span>Can't reach the API server on port 8000 ({healthError ?? error})</span>
             <button
-              className="button small"
+              className="button secondary small"
               onClick={() => {
                 checkHealth();
                 void refresh();
@@ -149,45 +144,38 @@ export default function App() {
           </div>
         )}
         {llmMissing && (
-          <div className="banner warning">
+          <div className="notice warning">
             <AlertTriangle size={16} />
-            <span>{health.llm_message ?? "The language model provider is not available."}</span>
-            <button className="button small" onClick={checkHealth}>
+            <span>{health?.llm_message ?? "The language model isn't available"}</span>
+            <button className="button secondary small" onClick={checkHealth}>
               Check again
             </button>
           </div>
         )}
 
         {!selected ? (
-          <Welcome />
+          loading ? null : <Welcome onIndex={handleIndex} disabled={llmMissing} />
         ) : selected.status !== "ready" ? (
-          <RepoStatusView repo={selected} onRetry={() => void handleReindex(selected)} />
+          <IndexingView repo={selected} onRetry={() => void handleReindex(selected)} disabled={llmMissing} />
         ) : (
           <>
-            <RepoHeader repo={selected} />
+            <RepoHeader repo={selected} tab={tab} onTab={(id) => navigate({ repoId: selected.id, tab: id })} />
             {selected.needs_reindex && (
-              <div className="banner warning">
+              <div className="notice warning">
                 <AlertTriangle size={16} />
                 <span>
-                  This repository was indexed with <code>{selected.embedding_model}</code>. The server now uses a different embedding model, so re-index it to
-                  chat.
+                  Indexed with <span className="mono">{selected.embedding_model}</span>, but the server now uses a different embedding model. Index it again to ask
+                  questions.
                 </span>
-                <button className="button small" onClick={() => void handleReindex(selected)} disabled={!!llmMissing}>
-                  Re-index
+                <button className="button secondary small" onClick={() => void handleReindex(selected)} disabled={llmMissing}>
+                  Index again
                 </button>
               </div>
             )}
-            <div className="tabs" role="tablist">
-              {TABS.map(({ id, label, icon: Icon }) => (
-                <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => navigate({ repoId: selected.id, tab: id })}>
-                  <Icon size={15} /> {label}
-                </button>
-              ))}
-            </div>
-            <div className="tab-body">
+            <div className="view">
               {tab === "chat" && <ChatPanel repo={selected} />}
               {tab === "graph" && (
-                <Suspense fallback={<p className="muted pad">Loading graph…</p>}>
+                <Suspense fallback={<p className="muted inset">Loading graph</p>}>
                   <GraphPanel repo={selected} onOpenFile={openFile} />
                 </Suspense>
               )}
@@ -196,62 +184,6 @@ export default function App() {
           </>
         )}
       </main>
-    </div>
-  );
-}
-
-function Welcome() {
-  return (
-    <div className="welcome">
-      <BrainCircuit size={44} className="accent" />
-      <h1>Understand any codebase</h1>
-      <p className="muted">
-        Paste a GitHub repository URL in the sidebar. It's cloned, split into functions and classes, embedded, and linked into a dependency graph. Then ask
-        questions in plain English.
-      </p>
-      <ol className="steps">
-        <li>
-          <strong>Index</strong> a repo, e.g. <code>https://github.com/pallets/flask</code>
-        </li>
-        <li>
-          <strong>Ask</strong> things like “Where is routing implemented?”
-        </li>
-        <li>
-          <strong>Explore</strong> the dependency graph and the exact chunks used to answer
-        </li>
-      </ol>
-    </div>
-  );
-}
-
-function RepoStatusView({ repo, onRetry }: { repo: Repo; onRetry: () => void }) {
-  const failed = repo.status === "failed";
-  return (
-    <div className="status-view">
-      <h2>
-        <span className="muted">{repo.owner} / </span>
-        {repo.name}
-      </h2>
-      <StatusBadge repo={repo} />
-      {failed ? (
-        <>
-          <p className="form-error">{repo.message ?? "Indexing failed."}</p>
-          <button className="button primary" onClick={onRetry}>
-            <RefreshCw size={16} /> Try again
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="muted">
-            {STATUS_LABELS[repo.status]}
-            {repo.status === "embedding" && repo.progress_total ? ` — ${repo.progress_done} of ${repo.progress_total} chunks` : "…"}
-          </p>
-          <div className="status-progress">
-            <ProgressBar repo={repo} />
-          </div>
-          {repo.file_count > 0 && <p className="muted small">{repo.file_count} files found</p>}
-        </>
-      )}
     </div>
   );
 }

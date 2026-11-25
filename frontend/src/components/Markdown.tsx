@@ -1,9 +1,15 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { type Citation, parseCitation } from "../lib/highlight";
 import { CodeBlock } from "./CodeBlock";
 
-/** Renders assistant answers: GitHub-flavoured Markdown with highlighted code fences. */
-export function Markdown({ text }: { text: string }) {
+interface Props {
+  text: string;
+  onCite?: (citation: Citation) => void;
+}
+
+/** Renders answers as GitHub-flavoured Markdown. Inline `path:12-40` citations become links into the code. */
+export function Markdown({ text, onCite }: Props) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -18,13 +24,25 @@ export function Markdown({ text }: { text: string }) {
           code: ({ className, children }) => {
             const match = /language-([\w+-]+)/.exec(className ?? "");
             const value = String(children ?? "").replace(/\n$/, "");
-            if (!match && !value.includes("\n")) return <code className="inline-code">{children}</code>;
-            return <CodeBlock code={value} language={match?.[1]} />;
+            if (match || value.includes("\n")) return <CodeBlock code={value} language={match?.[1]} />;
+            const citation = onCite ? parseCitation(value) : null;
+            if (citation) return <CitationLink citation={citation} onClick={() => onCite!(citation)} />;
+            return <code className="inline-code">{children}</code>;
           },
         }}
       >
         {text}
       </ReactMarkdown>
     </div>
+  );
+}
+
+export function CitationLink({ citation, onClick, active }: { citation: Citation; onClick: () => void; active?: boolean }) {
+  const range = citation.start === citation.end ? `${citation.start}` : `${citation.start}–${citation.end}`;
+  return (
+    <button className={`cite${active ? " active" : ""}`} onClick={onClick} title="Show these lines">
+      {citation.path}
+      <span className="cite-lines">:{range}</span>
+    </button>
   );
 }

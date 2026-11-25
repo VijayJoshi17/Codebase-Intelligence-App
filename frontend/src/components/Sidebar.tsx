@@ -1,8 +1,9 @@
-import { BrainCircuit, Cpu, GitBranch, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { relativeTime } from "../lib/format";
-import { BUSY_STATUSES, type Health, type Repo } from "../lib/types";
-import { ProgressBar, StatusBadge } from "./StatusBadge";
+import { relativeTime, STATUS_LABELS } from "../lib/format";
+import type { Health, Repo } from "../lib/types";
+import { LogoMark } from "./Logo";
+import { isBusy, ProgressLine, progressPercent, StatusDot } from "./StatusBadge";
 
 interface Props {
   repos: Repo[];
@@ -18,28 +19,34 @@ interface Props {
   health: Health | null;
 }
 
-const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama (local)", gemini: "Gemini" };
+const REPO_URL_PATTERN = /^(https?:\/\/)?(www\.)?github\.com\/[\w.-]+\/[\w.-]+/i;
+const SHORTHAND_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 
-const URL_PATTERN = /^(https?:\/\/)?(www\.)?github\.com\/[\w.-]+\/[\w.-]+/i;
+/** Accepts `https://github.com/owner/repo`, `github.com/owner/repo` or just `owner/repo`. */
+export function toRepoUrl(value: string): string | null {
+  const v = value.trim();
+  if (SHORTHAND_PATTERN.test(v)) return `https://github.com/${v}`;
+  return REPO_URL_PATTERN.test(v) ? v : null;
+}
+const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama", gemini: "Gemini" };
 
 export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelete, onReindex, open, onClose, disabled, health }: Props) {
   const [url, setUrl] = useState("");
-  const [force, setForce] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!URL_PATTERN.test(url.trim())) {
-      setError("Enter a GitHub URL like https://github.com/owner/repo");
+    const value = toRepoUrl(url);
+    if (!value) {
+      setError(url.trim() ? "Use owner/repo or a github.com URL" : "Enter a repository, like pallets/flask");
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await onIndex(url.trim(), force);
+      await onIndex(value, false);
       setUrl("");
-      setForce(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -48,95 +55,91 @@ export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelet
   };
 
   return (
-    <aside className={`sidebar ${open ? "open" : ""}`}>
+    <aside className={`sidebar${open ? " open" : ""}`}>
       <div className="brand">
-        <BrainCircuit size={22} />
-        <span>Codebase Intelligence</span>
+        <LogoMark />
+        <span className="brand-name">Codebase Intelligence</span>
         <button className="icon-button sidebar-close" onClick={onClose} aria-label="Close sidebar">
-          <X size={18} />
+          <X size={16} />
         </button>
       </div>
 
-      <form className="index-form" onSubmit={submit}>
-        <label htmlFor="repo-url">Add a GitHub repository</label>
+      <form className="add-repo" onSubmit={submit}>
         <input
-          id="repo-url"
           type="text"
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder="https://github.com/owner/repo"
+          placeholder="owner/repo"
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setError(null);
+          }}
           disabled={disabled}
+          aria-label="GitHub repository URL"
         />
-        <label className="checkbox">
-          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} disabled={disabled} />
-          Re-index if it already exists
-        </label>
-        <button className="button primary" type="submit" disabled={disabled || submitting || !url.trim()}>
-          <Plus size={16} /> {submitting ? "Starting…" : "Index repository"}
+        <button className="button primary" type="submit" disabled={disabled || submitting}>
+          {submitting ? "Starting" : "Index"}
         </button>
-        {error && <p className="form-error">{error}</p>}
+        {error && <p className="field-error">{error}</p>}
       </form>
 
-      <div className="repo-list-header">
+      <div className="nav-label">
         <span>Repositories</span>
-        <span className="muted">{repos.length || ""}</span>
+        {repos.length > 0 && <span className="mono muted">{repos.length}</span>}
       </div>
-      <nav className="repo-list" aria-label="Indexed repositories">
-        {loading && <p className="muted small pad">Loading…</p>}
-        {!loading && repos.length === 0 && <p className="muted small pad">Nothing indexed yet. Add a repository above to get started.</p>}
+      <nav className="repo-list" aria-label="Repositories">
+        {loading && <p className="nav-empty">Loading</p>}
+        {!loading && repos.length === 0 && <p className="nav-empty">No repositories yet</p>}
         {repos.map((repo) => {
-          const busy = BUSY_STATUSES.includes(repo.status);
+          const busy = isBusy(repo);
+          const pct = progressPercent(repo);
+          const meta = repo.status === "failed" ? "Failed" : busy ? (pct !== null ? `${pct}%` : STATUS_LABELS[repo.status]) : relativeTime(repo.indexed_at ?? repo.updated_at);
           return (
             <div
               key={repo.id}
-              className={`repo-item ${repo.id === selectedId ? "active" : ""}`}
+              className={`repo-row${repo.id === selectedId ? " active" : ""}`}
               onClick={() => onSelect(repo.id)}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect(repo.id)}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(repo.id))}
               role="button"
               tabIndex={0}
-              aria-current={repo.id === selectedId}
+              aria-current={repo.id === selectedId ? "page" : undefined}
+              title={repo.full_name}
             >
-              <div className="repo-item-top">
-                <GitBranch size={14} className="muted" />
-                <span className="repo-name" title={repo.full_name}>
-                  <span className="muted">{repo.owner}/</span>
-                  {repo.name}
-                </span>
-              </div>
-              <div className="repo-item-meta">
-                <StatusBadge repo={repo} />
-                <span className="muted small">{busy ? progressText(repo) : relativeTime(repo.indexed_at ?? repo.updated_at)}</span>
-                <span className="repo-actions">
-                  <button
-                    className="icon-button"
-                    title="Re-index"
-                    aria-label={`Re-index ${repo.full_name}`}
-                    disabled={busy || disabled}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onReindex(repo);
-                    }}
-                  >
-                    <RefreshCw size={14} />
-                  </button>
-                  <button
-                    className="icon-button danger"
-                    title="Delete index"
-                    aria-label={`Delete ${repo.full_name}`}
-                    disabled={busy}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(repo);
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </span>
-              </div>
-              <ProgressBar repo={repo} />
+              <StatusDot repo={repo} />
+              <span className="repo-row-name">
+                <span className="muted">{repo.owner}/</span>
+                {repo.name}
+              </span>
+              <span className={`repo-row-meta mono${repo.status === "failed" ? " negative" : ""}`}>{meta}</span>
+              <span className="repo-row-actions">
+                <button
+                  className="icon-button"
+                  title="Re-index"
+                  aria-label={`Re-index ${repo.full_name}`}
+                  disabled={busy || disabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onReindex(repo);
+                  }}
+                >
+                  <RefreshCw size={14} />
+                </button>
+                <button
+                  className="icon-button"
+                  title="Delete index"
+                  aria-label={`Delete ${repo.full_name}`}
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(repo);
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </span>
+              <ProgressLine repo={repo} />
             </div>
           );
         })}
@@ -144,18 +147,11 @@ export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelet
 
       {health && (
         <footer className="sidebar-footer" title={`Embeddings: ${health.embedding_model}`}>
-          <Cpu size={14} />
-          <span>
-            {PROVIDER_LABELS[health.provider] ?? health.provider} · <span className="mono">{health.generation_model}</span>
-          </span>
-          <span className={`dot ${health.llm_configured ? "ok" : "bad"}`} aria-label={health.llm_configured ? "available" : "unavailable"} />
+          <span className={`status-dot ${health.llm_configured ? "ready" : "failed"}`} aria-hidden />
+          <span className="footer-provider">{PROVIDER_LABELS[health.provider] ?? health.provider}</span>
+          <span className="mono muted footer-model">{health.generation_model}</span>
         </footer>
       )}
     </aside>
   );
-}
-
-function progressText(repo: Repo): string {
-  if (repo.status === "embedding" && repo.progress_total) return `${repo.progress_done}/${repo.progress_total} chunks`;
-  return "";
 }

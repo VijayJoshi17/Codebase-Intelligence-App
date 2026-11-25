@@ -53,3 +53,15 @@ def test_repo_id_is_valid_chroma_name_and_unique():
     assert long_a.repo_id != long_b.repo_id
     # Case-insensitive: GitHub treats these as the same repository.
     assert parse_repo_url("https://github.com/Foo/Bar").repo_id == parse_repo_url("https://github.com/foo/bar").repo_id
+
+
+def test_clone_errors_are_explained():
+    from app.services.cloning import describe_clone_error
+
+    missing = describe_clone_error("a/b", "fatal: repository 'https://github.com/a/b.git/' not found", False)
+    assert missing.startswith("Couldn't find a/b on GitHub") and "GITHUB_TOKEN" in missing
+    assert "GITHUB_TOKEN can read" in describe_clone_error("a/b", "fatal: Authentication failed for", True)
+    assert "internet connection" in describe_clone_error(
+        "a/b", "fatal: unable to access: Could not resolve host", False
+    )
+    assert describe_clone_error("a/b", "error: something odd\nfatal: boom", False) == "Couldn't clone a/b: fatal: boom"

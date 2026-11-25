@@ -15,6 +15,12 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Robust indexing**: shallow clones in temp dirs that are always cleaned up, retries with backoff on rate limits, and a repo only counts as `ready` once fully embedded. Lock files, minified, vendored, binary and huge files are skipped.
 - **Safe input**: only `https://github.com/<owner>/<repo>` URLs are accepted, so `file://`, `ssh://` and local paths can't reach `git clone`.
 
+## Design
+
+The interface uses graphite neutrals, the Geist and Geist Mono typefaces (bundled, so it works offline) and a single amber accent. Amber marks only the main action, the current selection and cited code, like a highlighter on a printed listing. Citations such as `src/app/main.py:12-40` in an answer are clickable and open the cited lines next to the conversation. The app follows your system's light or dark setting.
+
+The visual pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed CC BY 4.0. Its spacing, color, type and motion guidelines shaped the tokens in `frontend/src/styles.css`.
+
 ## Architecture
 
 ```
@@ -113,12 +119,13 @@ When the app runs in Docker and Ollama runs on your machine, set `OLLAMA_BASE_UR
 
 ## Usage
 
-1. Paste a repo URL in the sidebar (e.g. `https://github.com/pallets/flask`) and click **Index repository**.
+1. Type a repository in the sidebar, as `owner/repo` (e.g. `pallets/flask`) or a full GitHub URL, and click **Index**.
 2. When it shows **Ready**, ask questions such as:
    - *"What does this project do, and how is it structured?"*
    - *"Where is authentication handled?"*
    - *"How does routing work?"*
-3. Open **Dependency graph** to see how files connect. Double-click a node to view its chunks.
+3. Click any `file.py:12-40` citation in an answer to see those lines highlighted in the code.
+4. Open **Graph** to see how files connect (colored by folder), or **Files** to see how each file was split. Double-click a graph node to open that file.
 
 ## Configuration
 

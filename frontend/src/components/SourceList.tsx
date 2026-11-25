@@ -1,64 +1,67 @@
-import { ChevronRight, ExternalLink, FileCode2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
+import type { Citation } from "../lib/highlight";
 import type { Source } from "../lib/types";
-import { CodeBlock } from "./CodeBlock";
 
 const MATCH_LABELS: Record<Source["match"], string> = {
-  hybrid: "semantic + keyword",
-  semantic: "semantic",
-  keyword: "keyword",
-  related: "related file",
+  hybrid: "meaning + name",
+  semantic: "meaning",
+  keyword: "name",
+  related: "imported",
 };
 
-/** Collapsible list of the code chunks an answer was grounded on. */
-export function SourceList({ sources }: { sources: Source[] }) {
+const basename = (path: string) => path.split("/").pop() ?? path;
+
+interface Props {
+  sources: Source[];
+  onOpen: (citation: Citation) => void;
+  active?: Citation | null;
+}
+
+/** The chunks an answer was built from: a one-line summary that expands into a list. */
+export function SourceList({ sources, onOpen, active }: Props) {
   const [open, setOpen] = useState(false);
   if (!sources.length) return null;
-  const files = new Set(sources.map((s) => s.path)).size;
+  const files = [...new Set(sources.map((s) => s.path))];
+  const preview = files.slice(0, 3).map(basename).join(", ");
 
   return (
-    <div className="sources">
-      <button className="sources-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <ChevronRight size={14} className={`chevron ${open ? "rotated" : ""}`} />
-        {sources.length} sources from {files} file{files === 1 ? "" : "s"}
+    <div className={`sources${open ? " open" : ""}`}>
+      <button className="sources-summary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <ChevronRight size={14} className="chevron" />
+        <span>
+          {sources.length} sources
+          <span className="muted">
+            {" "}
+            · {preview}
+            {files.length > 3 ? ` +${files.length - 3}` : ""}
+          </span>
+        </span>
       </button>
       {open && (
-        <ul className="source-items">
-          {sources.map((source) => (
-            <SourceItem key={source.id} source={source} />
-          ))}
+        <ul className="source-rows">
+          {sources.map((s) => {
+            const isActive = active && active.path === s.path && active.start === s.start_line && active.end === s.end_line;
+            return (
+              <li key={s.id}>
+                <button className={`source-row${isActive ? " active" : ""}`} onClick={() => onOpen({ path: s.path, start: s.start_line, end: s.end_line })}>
+                  <span className="source-path mono">
+                    {s.path}
+                    <span className="muted">
+                      :{s.start_line}–{s.end_line}
+                    </span>
+                  </span>
+                  <span className="source-symbol mono muted">{s.symbol ?? ""}</span>
+                  <span className="source-match muted">{MATCH_LABELS[s.match]}</span>
+                  <span className="source-score mono muted" title="Similarity to your question">
+                    {s.similarity !== null ? s.similarity.toFixed(2) : "–"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
-  );
-}
-
-function SourceItem({ source }: { source: Source }) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <li className="source-item">
-      <div className="source-head">
-        <button className="source-path" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
-          <FileCode2 size={14} />
-          <span className="mono">
-            {source.path}
-            <span className="muted">
-              :{source.start_line}-{source.end_line}
-            </span>
-          </span>
-          {source.symbol && <span className="symbol">{source.symbol}</span>}
-        </button>
-        <span className={`match match-${source.match}`}>{MATCH_LABELS[source.match]}</span>
-        {source.similarity !== null && (
-          <span className="muted small" title="Cosine similarity to your question">
-            {Math.round(source.similarity * 100)}%
-          </span>
-        )}
-        <a className="icon-button" href={source.url} target="_blank" rel="noreferrer noopener" title="Open on GitHub" aria-label="Open on GitHub">
-          <ExternalLink size={14} />
-        </a>
-      </div>
-      {expanded && <CodeBlock code={source.snippet} language={source.language} startLine={source.start_line} maxHeight={360} />}
-    </li>
   );
 }

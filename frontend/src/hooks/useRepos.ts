@@ -29,6 +29,14 @@ export function useRepos() {
 
   useEffect(() => {
     void refresh();
+    // Pick up changes made elsewhere (another tab, the API) when the user comes back.
+    const onFocus = () => document.visibilityState === "visible" && void refresh();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, [refresh]);
 
   useEffect(() => {
