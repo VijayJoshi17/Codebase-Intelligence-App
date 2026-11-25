@@ -1,0 +1,65 @@
+import { readNdjson } from "./ndjson";
+import type { ChatEvent, Chunk, GraphData, Health, Repo, RepoFile } from "./types";
+
+const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  let message = `${response.status} ${response.statusText}`;
+  try {
+    const body = await response.json();
+    if (typeof body.detail === "string") message = body.detail;
+    else if (Array.isArray(body.detail)) message = body.detail.map((d: { msg: string }) => d.msg).join("; ");
+  } catch {
+    /* not JSON */
+  }
+  return new ApiError(message, response.status);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(BASE + path, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!response.ok) throw await errorFrom(response);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+  listRepos: () => request<Repo[]>("/api/repos"),
+  getRepo: (id: string) => request<Repo>(`/api/repos/${enc(id)}`),
+  indexRepo: (url: string, force = false) =>
+    request<Repo>("/api/repos", { method: "POST", body: JSON.stringify({ url, force }) }),
+  deleteRepo: (id: string) => request<void>(`/api/repos/${enc(id)}`, { method: "DELETE" }),
+  files: (id: string) => request<RepoFile[]>(`/api/repos/${enc(id)}/files`),
+  chunks: (id: string, path: string) => request<Chunk[]>(`/api/repos/${enc(id)}/chunks?path=${enc(path)}`),
+  graph: (id: string, includeIsolated = false) =>
+    request<GraphData>(`/api/repos/${enc(id)}/graph?include_isolated=${includeIsolated}`),
+
+  async *chat(
+    id: string,
+    question: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    signal?: AbortSignal,
+  ): AsyncGenerator<ChatEvent> {
+    const response = await fetch(`${BASE}/api/repos/${enc(id)}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, history }),
+      signal,
+    });
+    if (!response.ok || !response.body) throw await errorFrom(response);
+    yield* readNdjson<ChatEvent>(response.body);
+  },
+};

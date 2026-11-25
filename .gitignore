@@ -1,5 +1,25 @@
-.venv
-.chromadb
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
 .env
-__pycache__
-.env.example
+!.env.example
+
+# Local data (vector store, graphs, registry)
+data/
+backend/data/
+.chromadb/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

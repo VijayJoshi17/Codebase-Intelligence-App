@@ -1,0 +1,6 @@
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+chromadb==1.5.9
+google-genai==3.6.1
+GitPython==3.2.1
+python-dotenv==1.2.4
