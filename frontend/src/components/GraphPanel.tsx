@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DataSet, Network } from "vis-network/standalone";
 import { api } from "../lib/api";
 import { GROUP_COLORS } from "../lib/format";
-import type { GraphData, Repo } from "../lib/types";
+import type { GraphData, Module, Repo } from "../lib/types";
 
 interface Props {
   repo: Repo;
@@ -30,6 +30,8 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
   const [includeIsolated, setIncludeIsolated] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [colorBy, setColorBy] = useState<"module" | "folder">("module");
+  const [activeModule, setActiveModule] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const network = useRef<Network | null>(null);
 
@@ -38,6 +40,7 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
     setData(null);
     setError(null);
     setSelected(null);
+    setActiveModule(null);
     api
       .graph(repo.id, includeIsolated)
       .then((graph) => !cancelled && setData(graph))
@@ -47,13 +50,20 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
     };
   }, [repo.id, repo.indexed_at, includeIsolated]);
 
+  const byModule = colorBy === "module" && !!data?.modules.length;
+  const keyOf = useMemo(
+    () => (n: { id: string; module: number | null }) => (byModule ? `m${n.module ?? -1}` : groupOf(n.id)),
+    [byModule],
+  );
+  const moduleTitles = useMemo(() => new Map((data?.modules ?? []).map((m) => [`m${m.id}`, m.title])), [data]);
+
   const groups = useMemo(() => {
     const counts = new Map<string, number>();
-    data?.nodes.forEach((n) => counts.set(groupOf(n.id), (counts.get(groupOf(n.id)) ?? 0) + 1));
+    data?.nodes.forEach((n) => counts.set(keyOf(n), (counts.get(keyOf(n)) ?? 0) + 1));
     const ordered = [...counts.entries()].sort((a, b) => b[1] - a[1]);
     const color = new Map(ordered.map(([g], i) => [g, GROUP_COLORS[i % GROUP_COLORS.length]]));
     return { ordered, color };
-  }, [data]);
+  }, [data, keyOf]);
 
   useEffect(() => {
     if (!data || !container.current || data.nodes.length === 0) return;
@@ -64,7 +74,7 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
 
     const nodes = new DataSet(
       data.nodes.map((n) => {
-        const fill = groups.color.get(groupOf(n.id)) ?? GROUP_COLORS[0];
+        const fill = groups.color.get(keyOf(n)) ?? GROUP_COLORS[0];
         return {
           id: n.id,
           label: n.label,
@@ -105,9 +115,10 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
       net.destroy();
       network.current = null;
     };
-  }, [data, groups, onOpenFile]);
+  }, [data, groups, keyOf, onOpenFile]);
 
   const focus = (path: string) => {
+    setActiveModule(null);
     setSelected(path);
     setQuery("");
     network.current?.selectNodes([path]);
@@ -119,6 +130,19 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
     if (!q || !data) return [];
     return data.nodes.filter((n) => n.id.toLowerCase().includes(q)).slice(0, 8);
   }, [query, data]);
+
+  const showModule = (module: Module) => {
+    const ids = (data?.nodes ?? []).filter((n) => n.module === module.id).map((n) => n.id);
+    setActiveModule(module.id);
+    setSelected(null);
+    network.current?.selectNodes(ids);
+    if (ids.length) network.current?.fit({ nodes: ids, animation: { duration: 400, easingFunction: "easeOutQuad" } });
+  };
+
+  const selectedModule = useMemo(() => {
+    const node = data?.nodes.find((n) => n.id === selected);
+    return node && node.module !== null ? data?.modules.find((m) => m.id === node.module) : undefined;
+  }, [data, selected]);
 
   const detail = useMemo(() => {
     if (!selected || !data) return null;
@@ -152,6 +176,15 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
             </ul>
           )}
         </div>
+        {!!data?.modules.length && (
+          <div className="segmented small" role="radiogroup" aria-label="Color nodes by">
+            {(["module", "folder"] as const).map((mode) => (
+              <button key={mode} role="radio" aria-checked={colorBy === mode} className={colorBy === mode ? "active" : ""} onClick={() => setColorBy(mode)}>
+                {mode === "module" ? "Modules" : "Folders"}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="checkbox">
           <input type="checkbox" checked={includeIsolated} onChange={(e) => setIncludeIsolated(e.target.checked)} />
           Files without imports
@@ -182,16 +215,45 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
             {groups.ordered.slice(0, 7).map(([group, count]) => (
               <li key={group}>
                 <span className="swatch" style={{ background: groups.color.get(group) }} />
-                <span className="mono">{group}</span>
+                <span className={byModule ? "legend-name" : "mono"}>{byModule ? (moduleTitles.get(group) ?? "Other") : group}</span>
                 <span className="mono muted">{count}</span>
               </li>
             ))}
           </ul>
         )}
 
+        {!selected && !!data?.modules.length && (
+          <aside className="graph-detail">
+            <p className="graph-detail-heading">
+              Modules <span className="mono muted">{data.modules.length}</span>
+            </p>
+            <p className="muted small">Communities found in the code graph by how files import and call each other.</p>
+            <ul className="module-list">
+              {data.modules.map((m) => (
+                <li key={m.id}>
+                  <button className={`module-item${activeModule === m.id ? " active" : ""}`} onClick={() => showModule(m)}>
+                    <span className="module-item-title">
+                      {byModule && <span className="swatch" style={{ background: groups.color.get(`m${m.id}`) ?? "var(--hairline-strong)" }} />}
+                      {m.title}
+                      <span className="mono muted">{m.files.length}</span>
+                    </span>
+                    <span className="module-summary">{m.summary}</span>
+                    {m.key_symbols.length > 0 && <span className="mono muted module-symbols">{m.key_symbols.slice(0, 4).join(" · ")}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+
         {selected && detail && (
           <aside className="graph-detail">
             <p className="graph-detail-path mono">{selected}</p>
+            {selectedModule && (
+              <p className="small">
+                <span className="muted">Module</span> {selectedModule.title}
+              </p>
+            )}
             <button className="button secondary small" onClick={() => onOpenFile(selected)}>
               Open file
             </button>

@@ -8,6 +8,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 
 - **Runs fully locally** with [Ollama](https://ollama.com): no API key and no cost, and your code never leaves your machine. Gemini is supported as an optional cloud provider.
 - **Chat** with streaming answers, conversation memory, stop/clear, and sources linked to the exact lines on GitHub.
+- **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
@@ -20,6 +21,21 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 The interface uses graphite neutrals, the Geist and Geist Mono typefaces (bundled, so it works offline) and a single amber accent. Amber marks only the main action, the current selection and cited code, like a highlighter on a printed listing. Citations such as `src/app/main.py:12-40` in an answer are clickable and open the cited lines next to the conversation. The app follows your system's light or dark setting.
 
 The visual pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed CC BY 4.0. Its spacing, color, type and motion guidelines shaped the tokens in `frontend/src/styles.css`.
+
+## How GraphRAG works here
+
+GraphRAG ([Edge et al., 2024](https://arxiv.org/abs/2404.16130)) builds a knowledge graph from the source material, groups it into communities and summarises each one, then answers from both the graph and the summaries. This app adapts it for code:
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Entities | Functions, classes and methods, from the Python AST and declaration patterns for other languages | `services/knowledge_graph.py` |
+| Relationships | `calls` (resolved within the class, the file, then imported files; ambiguous names are skipped), `contains`, and file `imports` | `services/knowledge_graph.py`, `services/graph.py` |
+| Communities | Louvain clustering over files, weighted by imports and cross-file calls; files with no links are grouped by folder | `services/knowledge_graph.py` |
+| Summaries | The LLM writes a title and summary per community while indexing; summaries are embedded | `services/community_summaries.py` |
+| Local search | Symbols named in the question and in the top hits, plus their callers and callees | `services/retrieval.py` |
+| Global search | The module summaries closest to the question, more of them for broad questions | `services/retrieval.py` |
+
+Extracting the graph needs no LLM calls, so it's fast even for large repos. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
 
 ## Architecture
 
@@ -47,11 +63,13 @@ backend/
       cloning.py          Shallow clone into a self-cleaning temp dir
       scanner.py          Finds indexable files and detects their language
       chunking.py         AST / boundary-aware chunking with line ranges
-      graph.py            Import resolution → dependency graph
+      graph.py            Import resolution → file dependency graph
+      knowledge_graph.py  GraphRAG: symbols, call graph, Louvain communities
+      community_summaries.py  LLM titles/summaries for communities
       llm.py              Embedder/Generator interfaces + Ollama and Gemini providers
       vector_store.py     ChromaDB (cosine) persistence
       keyword_search.py   BM25 for code identifiers
-      retrieval.py        Hybrid retrieval + graph expansion
+      retrieval.py        Hybrid search + GraphRAG local and global search
       generation.py       Prompt building + streamed answers
       registry.py         Persistent repo list and indexing status
       indexer.py          Background indexing pipeline
@@ -125,7 +143,7 @@ When the app runs in Docker and Ollama runs on your machine, set `OLLAMA_BASE_UR
    - *"Where is authentication handled?"*
    - *"How does routing work?"*
 3. Click any `file.py:12-40` citation in an answer to see those lines highlighted in the code.
-4. Open **Graph** to see how files connect (colored by folder), or **Files** to see how each file was split. Double-click a graph node to open that file.
+4. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
 
 ## Configuration
 
@@ -145,6 +163,9 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
 | `TOP_K` | `8` | Chunks passed to the model per question |
 | `MAX_FILE_BYTES` | `200000` | Skip files larger than this |
+| `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
+| `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
+| `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
 
 Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.
 
@@ -167,8 +188,8 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `DELETE` | `/api/repos/{id}` | Delete an index |
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
-| `GET` | `/api/repos/{id}/graph` | Dependency graph |
-| `POST` | `/api/repos/{id}/chat` | `{question, history}`: NDJSON stream of `sources`, `token`, then `done` or `error` events |
+| `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
+| `POST` | `/api/repos/{id}/chat` | `{question, history}`: NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
 
 ## Development
 

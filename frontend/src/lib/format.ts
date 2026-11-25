@@ -41,6 +41,7 @@ export const STATUS_LABELS: Record<string, string> = {
   cloning: "Cloning",
   scanning: "Reading files",
   embedding: "Embedding",
+  graphing: "Mapping modules",
   ready: "Ready",
   failed: "Failed",
 };

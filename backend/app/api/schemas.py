@@ -29,6 +29,9 @@ class RepoOut(BaseModel):
     file_count: int
     chunk_count: int
     edge_count: int
+    symbol_count: int
+    call_count: int
+    community_count: int
     languages: dict[str, int]
     embedding_model: str | None
     needs_reindex: bool = False
@@ -71,6 +74,7 @@ class SourceOut(BaseModel):
     symbol: str | None
     match: str
     similarity: float | None
+    note: str | None
     snippet: str
     url: str
 
@@ -99,6 +103,7 @@ class GraphNode(BaseModel):
     directory: str
     imports: int
     imported_by: int
+    module: int | None
 
 
 class GraphEdge(BaseModel):
@@ -106,7 +111,19 @@ class GraphEdge(BaseModel):
     target: str
 
 
+class ModuleOut(BaseModel):
+    """A community from the knowledge graph, with its summary."""
+
+    id: int
+    title: str
+    summary: str
+    files: list[str]
+    key_symbols: list[str]
+    generated: bool
+
+
 class GraphOut(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     total_files: int
+    modules: list[ModuleOut]

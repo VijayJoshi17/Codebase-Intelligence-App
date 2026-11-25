@@ -31,7 +31,8 @@ def test_full_index_and_explore_flow(client, fake_clone):
     assert repo["full_name"] == "acme/sample"
     assert repo["commit"] == "abc123"
     assert repo["file_count"] == 6  # node_modules, lock file and empty __init__.py skipped
-    assert repo["progress_done"] == repo["progress_total"] == repo["chunk_count"]
+    assert repo["progress_done"] == repo["progress_total"]  # last stage (module summaries) completed
+    assert repo["symbol_count"] >= 4 and repo["call_count"] >= 2 and repo["community_count"] >= 1
     assert repo["languages"]["python"] == 3  # empty __init__.py is skipped
 
     assert [r["id"] for r in client.get("/api/repos").json()] == [repo["id"]]
@@ -85,7 +86,10 @@ def test_chat_streams_sources_then_tokens(client, services):
     call = services.generator.calls[-1]
     assert [t.role for t in call["history"]] == ["user", "assistant"]
     assert "acme/sample" in call["system"]
-    assert "pkg/core.py" in call["prompt"] and "File relationship map" in call["prompt"]
+    assert "pkg/core.py" in call["prompt"] and "## File imports" in call["prompt"]
+    assert "## Modules of this repository" in call["prompt"]
+    assert "authenticate_user (pkg/core.py) calls: slugify" in call["prompt"]
+    assert events[0]["modules"] and events[0]["modules"][0]["title"]
 
 
 def test_chat_requires_ready_repo(client):

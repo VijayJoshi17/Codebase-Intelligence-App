@@ -4,4 +4,5 @@ chromadb==1.5.9
 google-genai==3.6.1
 GitPython==3.2.1
 httpx==0.28.1
+networkx==3.7
 python-dotenv==1.2.4

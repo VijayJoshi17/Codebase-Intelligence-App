@@ -12,7 +12,7 @@ export function StatusDot({ repo }: { repo: Repo }) {
 }
 
 export function progressPercent(repo: Repo): number | null {
-  if (repo.status !== "embedding" || !repo.progress_total) return null;
+  if ((repo.status !== "embedding" && repo.status !== "graphing") || !repo.progress_total) return null;
   return Math.round((repo.progress_done / repo.progress_total) * 100);
 }
 

@@ -44,7 +44,7 @@ export function useChat(repoId: string) {
       controller.current = abort;
       try {
         for await (const event of api.chat(repoId, text, history, abort.signal)) {
-          if (event.type === "sources") patch(answerId, (m) => ({ ...m, sources: event.sources }));
+          if (event.type === "sources") patch(answerId, (m) => ({ ...m, sources: event.sources, modules: event.modules ?? [] }));
           else if (event.type === "token") patch(answerId, (m) => ({ ...m, content: m.content + event.text }));
           else if (event.type === "error") patch(answerId, (m) => ({ ...m, error: event.message }));
         }

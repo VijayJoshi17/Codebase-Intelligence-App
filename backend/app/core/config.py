@@ -66,7 +66,17 @@ class Settings:
     # --- Retrieval ---
     top_k: int = field(default_factory=lambda: _int("TOP_K", 8))
     candidate_pool: int = field(default_factory=lambda: _int("CANDIDATE_POOL", 25))
-    max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 3))
+    max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
+
+    # --- GraphRAG ---
+    # Local search: chunks of symbols named in the question and their callers/callees.
+    max_graph_chunks: int = field(default_factory=lambda: _int("MAX_GRAPH_CHUNKS", 4))
+    # Global search: community (module) summaries added to the prompt.
+    community_top_k: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K", 3))
+    community_top_k_broad: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K_BROAD", 8))
+    # How many communities get an LLM-written summary at index time (0 disables; the rest
+    # keep a structural summary built from their files and symbols).
+    graph_summary_limit: int = field(default_factory=lambda: _int("GRAPH_SUMMARY_LIMIT", 24))
     history_turns: int = field(default_factory=lambda: _int("HISTORY_TURNS", 6))
 
     # --- HTTP ---

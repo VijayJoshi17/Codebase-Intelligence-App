@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from app.core.config import Settings
 from app.services.graph import GraphStore
 from app.services.indexer import Indexer
+from app.services.knowledge_graph import KnowledgeGraphStore
 from app.services.llm import Embedder, Generator, ProviderStatus, build_provider
 from app.services.registry import RepoRegistry
 from app.services.retrieval import Retriever
@@ -19,6 +20,7 @@ class Services:
     registry: RepoRegistry
     store: VectorStore
     graphs: GraphStore
+    knowledge: KnowledgeGraphStore
     embedder: Embedder
     generator: Generator
     retriever: Retriever
@@ -43,7 +45,18 @@ def build_services(
     registry = RepoRegistry(settings.registry_file)
     store = VectorStore(settings.chroma_dir)
     graphs = GraphStore(settings.graph_dir)
-    retriever = Retriever(settings, store, graphs, embedder)
+    knowledge = KnowledgeGraphStore(settings.graph_dir)
+    retriever = Retriever(settings, store, graphs, embedder, knowledge)
     indexer_kwargs = {"clone": clone} if clone else {}
-    indexer = Indexer(settings, registry, store, graphs, embedder, on_indexed=retriever.invalidate, **indexer_kwargs)
-    return Services(settings, registry, store, graphs, embedder, generator, retriever, indexer)
+    indexer = Indexer(
+        settings,
+        registry,
+        store,
+        graphs,
+        embedder,
+        generator=generator,
+        knowledge=knowledge,
+        on_indexed=retriever.invalidate,
+        **indexer_kwargs,
+    )
+    return Services(settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer)

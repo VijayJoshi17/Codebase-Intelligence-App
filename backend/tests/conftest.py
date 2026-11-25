@@ -46,6 +46,11 @@ class FakeGenerator:
         self.calls = []
 
     def stream(self, system, history, prompt):
+        if system.startswith("You describe one part of a codebase"):
+            self.summary_prompts = getattr(self, "summary_prompts", []) + [prompt]
+            yield "Title: Authentication helpers\n"
+            yield "Summary: Checks user passwords using slug helpers."
+            return
         self.calls.append({"system": system, "history": history, "prompt": prompt})
         yield "The answer "
         yield "is in `pkg/core.py:1-5`."

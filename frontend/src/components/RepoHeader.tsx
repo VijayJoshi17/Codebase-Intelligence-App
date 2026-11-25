@@ -34,7 +34,8 @@ export function RepoHeader({ repo, tab, onTab }: Props) {
           {repo.commit && <span>{repo.commit.slice(0, 7)}</span>}
           <span>{formatNumber(repo.file_count)} files</span>
           <span>{formatNumber(repo.chunk_count)} chunks</span>
-          <span>{formatNumber(repo.edge_count)} imports</span>
+          {repo.community_count > 0 && <span>{formatNumber(repo.community_count)} modules</span>}
+          {repo.symbol_count > 0 && <span>{formatNumber(repo.symbol_count)} symbols</span>}
           {main && (
             <span>
               {languageLabel(main[0])} {Math.round((main[1] / total) * 100)}%

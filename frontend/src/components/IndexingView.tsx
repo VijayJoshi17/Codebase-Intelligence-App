@@ -7,8 +7,9 @@ const STEPS: { status: RepoStatus; label: string }[] = [
   { status: "cloning", label: "Clone" },
   { status: "scanning", label: "Read and split files" },
   { status: "embedding", label: "Embed chunks" },
+  { status: "graphing", label: "Map modules and summarise them" },
 ];
-const ORDER: RepoStatus[] = ["queued", "cloning", "scanning", "embedding", "ready"];
+const ORDER: RepoStatus[] = ["queued", "cloning", "scanning", "embedding", "graphing", "ready"];
 
 /** Shown while a repository is indexing, or when indexing failed. */
 export function IndexingView({ repo, onRetry, disabled }: { repo: Repo; onRetry: () => void; disabled: boolean }) {
@@ -39,9 +40,11 @@ export function IndexingView({ repo, onRetry, disabled }: { repo: Repo; onRetry:
                 <span className="step-label">{step.label}</span>
                 <span className="step-meta mono muted">
                   {step.status === "scanning" && repo.file_count > 0 && `${formatNumber(repo.file_count)} files`}
-                  {step.status === "embedding" && repo.progress_total > 0 && `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}`}
+                  {step.status === "embedding" && (state === "current" ? `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}` : repo.chunk_count > 0 && `${formatNumber(repo.chunk_count)} chunks`)}
+                  {step.status === "graphing" && state === "current" && repo.progress_total > 0 && `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}`}
+                  {step.status === "graphing" && state !== "current" && repo.community_count > 0 && `${formatNumber(repo.community_count)} modules`}
                 </span>
-                {step.status === "embedding" && state === "current" && <ProgressLine repo={repo} />}
+                {(step.status === "embedding" || step.status === "graphing") && state === "current" && <ProgressLine repo={repo} />}
               </li>
             );
           })}

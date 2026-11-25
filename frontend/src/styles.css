@@ -793,11 +793,38 @@ input:disabled {
 .sources.open .chevron {
   transform: rotate(90deg);
 }
+.sources-body {
+  border-top: 1px solid var(--hairline);
+  padding-bottom: 4px;
+}
+.sources-label {
+  padding: 12px 12px 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+.module-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.module-title {
+  font-weight: 500;
+  font-size: 13px;
+}
+.module-summary {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
 .source-rows {
   list-style: none;
   margin: 0;
-  padding: 0 4px 4px;
-  border-top: 1px solid var(--hairline);
+  padding: 0 4px;
 }
 .source-row {
   display: grid;
@@ -835,6 +862,9 @@ input:disabled {
 .source-match {
   font-size: 12px;
   text-align: right;
+}
+.source-match.graph {
+  color: var(--accent-text);
 }
 .source-score {
   text-align: right;
@@ -1255,6 +1285,62 @@ input:disabled {
   border: 1px solid var(--hairline);
   border-radius: var(--r-panel);
   box-shadow: var(--shadow-float);
+}
+.graph-detail-heading {
+  font-weight: 500;
+}
+.module-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.module-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  border-radius: var(--r-control);
+  background: none;
+  text-align: left;
+  transition: background-color var(--fast) var(--ease);
+}
+.module-item:hover {
+  background: var(--raised);
+}
+.module-item.active {
+  background: var(--raised);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.module-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.module-item-title .mono {
+  margin-left: auto;
+}
+.module-symbols {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legend-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.segmented.small button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 .graph-detail-path {
   font-size: 13px;

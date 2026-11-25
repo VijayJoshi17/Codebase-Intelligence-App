@@ -16,6 +16,7 @@ from app.services.repo_url import parse_repo_url
         "https://www.github.com/tiangolo/fastapi",
         "https://github.com/tiangolo/fastapi/tree/master/docs",
         "  https://github.com/tiangolo/fastapi  ",
+        "tiangolo/fastapi",
     ],
 )
 def test_parses_valid_urls(url):

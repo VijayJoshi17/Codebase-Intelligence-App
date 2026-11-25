@@ -23,7 +23,7 @@ class RepoRecord:
     owner: str
     name: str
     url: str
-    status: str = "queued"  # queued | cloning | scanning | embedding | ready | failed
+    status: str = "queued"  # queued | cloning | scanning | embedding | graphing | ready | failed
     message: str | None = None
     progress_done: int = 0
     progress_total: int = 0
@@ -32,6 +32,9 @@ class RepoRecord:
     file_count: int = 0
     chunk_count: int = 0
     edge_count: int = 0
+    symbol_count: int = 0
+    call_count: int = 0
+    community_count: int = 0
     languages: dict[str, int] = field(default_factory=dict)
     embedding_model: str | None = None  # Settings.embedding_id used to index this repo
     created_at: str = field(default_factory=now_iso)
@@ -44,7 +47,7 @@ class RepoRecord:
 
     @property
     def is_busy(self) -> bool:
-        return self.status in {"queued", "cloning", "scanning", "embedding"}
+        return self.status in {"queued", "cloning", "scanning", "embedding", "graphing"}
 
 
 class RepoRegistry:

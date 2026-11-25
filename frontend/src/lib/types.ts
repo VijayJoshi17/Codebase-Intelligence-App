@@ -1,4 +1,4 @@
-export type RepoStatus = "queued" | "cloning" | "scanning" | "embedding" | "ready" | "failed";
+export type RepoStatus = "queued" | "cloning" | "scanning" | "embedding" | "graphing" | "ready" | "failed";
 
 export interface Repo {
   id: string;
@@ -15,6 +15,9 @@ export interface Repo {
   file_count: number;
   chunk_count: number;
   edge_count: number;
+  symbol_count: number;
+  call_count: number;
+  community_count: number;
   languages: Record<string, number>;
   embedding_model: string | null;
   needs_reindex: boolean;
@@ -32,7 +35,7 @@ export interface Health {
   embedding_model: string;
 }
 
-export type MatchType = "semantic" | "keyword" | "hybrid" | "related";
+export type MatchType = "semantic" | "keyword" | "hybrid" | "graph" | "related";
 
 export interface Source {
   id: string;
@@ -44,6 +47,7 @@ export interface Source {
   symbol: string | null;
   match: MatchType;
   similarity: number | null;
+  note: string | null;
   snippet: string;
   url: string;
 }
@@ -53,12 +57,13 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   sources?: Source[];
+  modules?: Module[];
   error?: string;
   pending?: boolean;
 }
 
 export type ChatEvent =
-  | { type: "sources"; sources: Source[] }
+  | { type: "sources"; sources: Source[]; modules?: Module[] }
   | { type: "token"; text: string }
   | { type: "done" }
   | { type: "error"; message: string };
@@ -87,12 +92,24 @@ export interface GraphNode {
   directory: string;
   imports: number;
   imported_by: number;
+  module: number | null;
+}
+
+/** A community of the code knowledge graph (GraphRAG), with its summary. */
+export interface Module {
+  id: number;
+  title: string;
+  summary: string;
+  files: string[];
+  key_symbols: string[];
+  generated: boolean;
 }
 
 export interface GraphData {
   nodes: GraphNode[];
   edges: { source: string; target: string }[];
   total_files: number;
+  modules: Module[];
 }
 
-export const BUSY_STATUSES: RepoStatus[] = ["queued", "cloning", "scanning", "embedding"];
+export const BUSY_STATUSES: RepoStatus[] = ["queued", "cloning", "scanning", "embedding", "graphing"];

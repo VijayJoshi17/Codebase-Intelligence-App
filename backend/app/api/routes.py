@@ -20,6 +20,7 @@ from app.api.schemas import (
     GraphOut,
     HealthOut,
     IndexRequest,
+    ModuleOut,
     RepoOut,
     SourceOut,
 )
@@ -120,6 +121,8 @@ def list_chunks(
 def get_graph(repo_id: str, include_isolated: bool = False, services: Services = Depends(get_services)) -> GraphOut:
     _require_repo(services, repo_id)
     graph = services.graphs.load(repo_id)
+    kg = services.knowledge.load(repo_id)
+    file_module = kg.file_community if kg else {}
 
     def degree(path: str) -> int:
         return len(graph[path]["imports"]) + len(graph[path]["imported_by"])
@@ -136,11 +139,19 @@ def get_graph(repo_id: str, include_isolated: bool = False, services: Services =
             directory=posixpath.dirname(p) or ".",
             imports=len(graph[p]["imports"]),
             imported_by=len(graph[p]["imported_by"]),
+            module=file_module.get(p),
         )
         for p in paths
     ]
     edges = [GraphEdge(source=p, target=t) for p in paths for t in graph[p]["imports"] if t in keep]
-    return GraphOut(nodes=nodes, edges=edges, total_files=len(graph))
+    modules = [_module_out(c) for c in kg.communities] if kg else []
+    return GraphOut(nodes=nodes, edges=edges, total_files=len(graph), modules=modules)
+
+
+def _module_out(c) -> ModuleOut:
+    return ModuleOut(
+        id=c.id, title=c.title, summary=c.summary, files=c.files, key_symbols=c.key_symbols, generated=c.generated
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -154,14 +165,15 @@ def _source_url(record: RepoRecord, path: str, start: int, end: int) -> str:
 
 @router.post("/repos/{repo_id}/chat")
 def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
-    """Streams NDJSON events: ``sources`` once, then ``token``s, then ``done`` (or ``error``)."""
+    """Streams NDJSON events: ``sources`` once (code chunks and the module summaries used),
+    then ``token``s, then ``done`` (or ``error``)."""
     record = _require_repo(services, repo_id)
     if record.embedding_model and record.embedding_model != services.settings.embedding_id:
         raise RepoNotReady(
             f"This repository was indexed with {record.embedding_model}, but the server now uses "
             f"{services.settings.embedding_id}. Re-index it to chat."
         )
-    retrieved = services.retriever.retrieve(repo_id, body.question)
+    retrieval = services.retriever.retrieve(repo_id, body.question)
     graph = services.graphs.load(repo_id)
 
     sources = [
@@ -175,21 +187,23 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
             symbol=r.chunk.symbol,
             match=r.match,
             similarity=round(r.similarity, 4) if r.similarity is not None else None,
+            note=r.note,
             snippet=r.chunk.text,
             url=_source_url(record, r.chunk.path, r.chunk.start_line, r.chunk.end_line),
         ).model_dump()
-        for r in retrieved
+        for r in retrieval.chunks
     ]
+    modules = [_module_out(c).model_dump() for c in retrieval.communities]
     history = [ChatTurn(m.role, m.content) for m in body.history]
 
     def events() -> Iterator[str]:
-        yield json.dumps({"type": "sources", "sources": sources}) + "\n"
+        yield json.dumps({"type": "sources", "sources": sources, "modules": modules}) + "\n"
         try:
             for token in stream_answer(
                 services.generator,
                 record.full_name,
                 body.question,
-                retrieved,
+                retrieval,
                 graph,
                 history,
                 services.settings.history_turns,

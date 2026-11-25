@@ -108,7 +108,7 @@ export function ChatPanel({ repo }: { repo: Repo }) {
                     {answer && (
                       <div className="answer">
                         {answer.sources && (
-                          <SourceList sources={answer.sources} active={peek?.message.id === answer.id ? peek.citation : null} onOpen={(citation) => setPeek({ citation, message: answer })} />
+                          <SourceList sources={answer.sources} modules={answer.modules} active={peek?.message.id === answer.id ? peek.citation : null} onOpen={(citation) => setPeek({ citation, message: answer })} />
                         )}
                         {answer.content ? (
                           <div className={answer.pending ? "streaming" : undefined}>
