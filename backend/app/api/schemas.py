@@ -1,0 +1,107 @@
+"""Request / response models for the HTTP API."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.services.registry import RepoRecord
+
+
+class IndexRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=300, examples=["https://github.com/tiangolo/typer"])
+    force: bool = False
+
+
+class RepoOut(BaseModel):
+    id: str
+    owner: str
+    name: str
+    full_name: str
+    url: str
+    status: str
+    message: str | None
+    progress_done: int
+    progress_total: int
+    commit: str | None
+    branch: str | None
+    file_count: int
+    chunk_count: int
+    edge_count: int
+    languages: dict[str, int]
+    created_at: str
+    updated_at: str
+    indexed_at: str | None
+
+    @classmethod
+    def from_record(cls, record: RepoRecord) -> RepoOut:
+        return cls(full_name=record.full_name, **record.__dict__)
+
+
+class HealthOut(BaseModel):
+    status: Literal["ok"] = "ok"
+    llm_configured: bool
+    generation_model: str
+    embedding_model: str
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=20_000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=4000)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=50)
+
+
+class SourceOut(BaseModel):
+    id: str
+    path: str
+    language: str
+    start_line: int
+    end_line: int
+    kind: str
+    symbol: str | None
+    match: str
+    similarity: float | None
+    snippet: str
+    url: str
+
+
+class FileOut(BaseModel):
+    path: str
+    language: str
+    chunk_count: int
+
+
+class ChunkOut(BaseModel):
+    id: str
+    path: str
+    language: str
+    start_line: int
+    end_line: int
+    kind: str
+    symbol: str | None
+    text: str
+
+
+class GraphNode(BaseModel):
+    id: str
+    label: str
+    language: str | None
+    directory: str
+    imports: int
+    imported_by: int
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+
+
+class GraphOut(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    total_files: int
