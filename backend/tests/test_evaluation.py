@@ -154,3 +154,49 @@ def test_benchmark_runs_every_system_and_reports(settings, fake_clone, tmp_path)
     )
     assert "## Retrieval" in report and "## Answers" in report and "| `graphrag` |" in report
     assert "## File recall by question type" in report
+
+
+def test_regrade_grades_saved_answers_with_another_judge(tmp_path, settings, monkeypatch):
+    import evaluation.__main__ as cli
+
+    class GoodJudge(FakeGenerator):
+        def stream(self, system, history, prompt):
+            yield '{"score": 2, "reason": "matches"}'
+
+    monkeypatch.setattr(cli, "generation_status", lambda s: (True, None))
+    monkeypatch.setattr(cli, "build_provider", lambda s: GoodJudge())
+    question = load_dataset(available_datasets()["itsdangerous"]).questions[0]
+    saved = {
+        "meta": {
+            "date": "d",
+            "commit": "c",
+            "revisions": {},
+            "embedder": "e",
+            "generator": "g",
+            "judge": "old",
+            "systems": ["fast"],
+        },
+        "results": [
+            {
+                "dataset": "itsdangerous",
+                "question_id": question.id,
+                "category": question.category,
+                "system": "fast",
+                "files": [],
+                "n_chunks": 0,
+                "recall": 0.0,
+                "hit_at_5": 0.0,
+                "mrr": 0.0,
+                "latency_s": 1.0,
+                "answer": "An answer",
+                "judge_score": 0.0,
+            },
+        ],
+    }
+    report = tmp_path / "run.json"
+    report.write_text(json.dumps(saved))
+    assert cli.regrade([str(report)], settings, str(tmp_path / "out")) == 0
+    (out,) = (tmp_path / "out").glob("*.json")
+    regraded = json.loads(out.read_text())
+    assert regraded["results"][0]["judge_score"] == 1.0
+    assert regraded["meta"]["judge"].endswith(settings.generation_model)

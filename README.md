@@ -169,6 +169,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running |
 | `OLLAMA_NUM_CTX` | `8192` | Context window for answers (lower it if you run out of memory) |
 | `OLLAMA_TIMEOUT` | `600` | Seconds to wait for a local answer |
+| `OLLAMA_THINK` | unset | `false` turns off the reasoning pass of thinking models such as qwen3 (much faster on CPU); `true` forces it |
 | `GEMINI_API_KEY` | — | Use Gemini instead of local models |
 | `EMBEDDING_DIMENSIONS` | `768` | Gemini embedding size |
 | `GITHUB_TOKEN` | — | Clone private repositories |

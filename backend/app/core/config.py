@@ -58,6 +58,9 @@ class Settings:
     ollama_num_ctx: int = field(default_factory=lambda: _int("OLLAMA_NUM_CTX", 8192))
     ollama_keep_alive: str = field(default_factory=lambda: os.environ.get("OLLAMA_KEEP_ALIVE", "30m"))
     ollama_timeout: int = field(default_factory=lambda: _int("OLLAMA_TIMEOUT", 600))
+    # Thinking models (qwen3, deepseek-r1): "false" skips the reasoning pass, which is much faster
+    # on CPU; "true" forces it. Unset leaves the model's default.
+    ollama_think: str = field(default_factory=lambda: os.environ.get("OLLAMA_THINK", "").strip().lower())
 
     # --- GitHub ---
     # Optional token so private repositories can be cloned. Never sent to the browser.

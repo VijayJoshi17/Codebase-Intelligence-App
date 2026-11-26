@@ -57,6 +57,14 @@ def test_chat_streams_tokens_with_system_history_and_context_size(provider, fake
     assert body["stream"] is True and body["options"]["num_ctx"] == 8192
 
 
+def test_think_is_only_sent_when_configured(ollama_settings, fake):
+    list(OllamaProvider(ollama_settings, transport=fake.transport()).stream("S", [], "P"))
+    assert "think" not in fake.requests[-1]["body"]
+    off = replace(ollama_settings, ollama_think="false")
+    list(OllamaProvider(off, transport=fake.transport()).stream("S", [], "P"))
+    assert fake.requests[-1]["body"]["think"] is False
+
+
 def test_status_reports_missing_models_and_unreachable_server(provider, fake):
     assert provider.status().ready
     fake.models = ["nomic-embed-text:latest"]

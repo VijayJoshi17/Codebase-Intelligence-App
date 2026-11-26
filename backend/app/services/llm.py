@@ -323,6 +323,10 @@ class OllamaProvider:
         return self._embed([self._prefixes()[1] + text])[0]
 
     # -- generation --------------------------------------------------------
+    def _add_think(self, payload: dict) -> None:
+        if self.settings.ollama_think in ("true", "false"):
+            payload["think"] = self.settings.ollama_think == "true"
+
     def stream(self, system: str, history: list[ChatTurn], prompt: str) -> Iterator[str]:
         import httpx
 
@@ -337,6 +341,7 @@ class OllamaProvider:
             "keep_alive": self.settings.ollama_keep_alive,
             "options": {"temperature": 0.2, "num_ctx": self.settings.ollama_num_ctx},
         }
+        self._add_think(payload)
         try:
             with self.client.stream("POST", "/api/chat", json=payload) as response:
                 if response.status_code >= 400:
@@ -379,6 +384,7 @@ class OllamaProvider:
             "keep_alive": self.settings.ollama_keep_alive,
             "options": {"temperature": 0.1, "num_ctx": self.settings.ollama_num_ctx},
         }
+        self._add_think(payload)
         try:
             response = self.client.post("/api/chat", json=payload)
         except httpx.ConnectError as exc:
