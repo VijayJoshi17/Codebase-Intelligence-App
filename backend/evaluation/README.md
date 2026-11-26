@@ -66,20 +66,57 @@ terms. To add a dataset, copy one of the JSON files in `datasets/`, pin a tag, a
 
 ## Results so far
 
-Retrieval only, with the local all-MiniLM-L6-v2 embeddings (`make eval-retrieval`). The full
-report is in [`reports/baseline-retrieval-minilm.md`](reports/baseline-retrieval-minilm.md).
+### Retrieval, local MiniLM embeddings
+
+From `make eval-retrieval`, which needs no Ollama or API key. The full report is in
+[`reports/baseline-retrieval-minilm.md`](reports/baseline-retrieval-minilm.md).
 
 | System | File recall | Hit@5 | MRR |
 | --- | ---: | ---: | ---: |
 | `vector` | 64% | 77% | 0.55 |
-| `hybrid` | 81% | 87% | 0.74 |
-| `graphrag` | 84% | 87% | 0.74 |
+| `hybrid` | 84% | 90% | 0.82 |
+| `graphrag` | 87% | 90% | 0.82 |
 
-The first run showed test files and the README crowding out source code in ky (43% recall). Down-weighting
-tests, docs and examples unless the question asks for them (`SECONDARY_FILE_WEIGHT`, default 0.5)
-raised ky to 70% and overall `graphrag` recall from 70% to 84%, with no loss on itsdangerous.
-That value was chosen on these same 30 questions, so treat it as a sensible default rather than a
-tuned optimum, and re-check with new datasets.
+Two fixes came out of these runs:
 
-Answer quality (`fast` vs `deep`, judged) needs a chat model, so run `make eval` with Ollama or
-Gemini configured to fill in that half.
+- **Tests, docs and examples crowded out source code.** In ky, test files and the README took
+  the top results (43% recall). Down-weighting them unless the question asks for them
+  (`SECONDARY_FILE_WEIGHT`, default 0.5) raised overall `graphrag` recall from 70% to 84%.
+- **Type definitions outranked implementations.** `source/types/*.ts` repeats the names and doc
+  comments of every option, so "how does retry work" found the types, not the code.
+  Down-weighting type files unless the question is about types (`TYPE_FILE_WEIGHT`, default 0.5)
+  raised `graphrag` recall to 87% and MRR from 0.74 to 0.82. With the real `nomic-embed-text`
+  embeddings, weights of 1.0, 0.7, 0.5 and 0.3 gave MRR 0.69, 0.71, 0.75 and 0.75; at 0.3
+  recall started to fall, so the default is 0.5.
+
+### Full run with a local 3B model
+
+All 30 questions, run on CPU with Ollama (`nomic-embed-text` for search,
+`qwen2.5-coder:3b` for answers and for judging), before the type-file fix. The full report is in
+[`reports/baseline-ollama-qwen2.5-coder-3b.md`](reports/baseline-ollama-qwen2.5-coder-3b.md).
+
+| System | File recall | MRR | Judge | Latency |
+| --- | ---: | ---: | ---: | ---: |
+| `vector` | 66% | 0.53 | – | 0.2 s |
+| `hybrid` | 80% | 0.69 | – | 0.07 s |
+| `graphrag` | 82% | 0.69 | – | 0.06 s |
+| `fast` | 82% | 0.69 | 62% | 45 s |
+| `deep` | 77% | 0.67 | 50% | 69 s |
+
+What it shows:
+
+- **Fast mode beats Deep mode with a 3B model.** The small model isn't a good enough agent
+  to improve on the search it starts from, and Deep mode is weakest on architecture questions.
+  Use Fast mode with small local models; Deep mode is meant for stronger models.
+- **Small models rarely cite.** None of the 60 answers used `path:start-end` citations, and about
+  one in five named a file at all. Bare file paths now count as citations, and the app links them
+  to the excerpt the answer was given.
+- **Four ky questions are missed by every system.** Each is a word mismatch the small embedding
+  model doesn't bridge: "default retry settings" is `defaultRetryOptions` in
+  `utils/normalize.ts`, and "shortcut methods like ky.get" are made by a loop over
+  `requestMethods` in `index.ts`.
+- **The judge is the same 3B model**, so treat answer scores as rough.
+
+Both weights were chosen on these same 30 questions, so treat them as sensible defaults rather
+than tuned optima, and re-check with new datasets. A run with a stronger chat model (Gemini or a
+larger local model) is still to do; that is where Deep mode should pull ahead.
