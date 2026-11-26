@@ -36,6 +36,10 @@ def test_citations_and_keywords():
     assert citations == [("src/a.py", 10, 20), ("b.py", 3, 3), ("missing.py", 1, 2), ("src/a.py", 900, 905)]
     cited, invalid = citation_check(citations, {"src/a.py": 100, "lib/b.py": 50})
     assert cited == ["src/a.py", "lib/b.py"] and invalid == 2  # missing file + past end of file
+    # Bare paths: repository files count as cited, other dotted words are ignored.
+    bare = extract_citations("Defined in `lib/b.py`, configured by `setup.cfg`; calls `self.sign`.")
+    assert bare == [("lib/b.py", 0, 0), ("setup.cfg", 0, 0), ("self.sign", 0, 0)]
+    assert citation_check(bare, {"src/a.py": 100, "lib/b.py": 50}) == (["lib/b.py"], 0)
     assert keyword_coverage("Uses HMAC with SHA1", ["hmac", "sha1", "md5"]) == pytest.approx(2 / 3)
 
 

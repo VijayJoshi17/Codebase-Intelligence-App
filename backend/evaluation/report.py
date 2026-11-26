@@ -97,7 +97,7 @@ def render_markdown(results: list[Result], meta: dict) -> str:
             "## Answers",
             "",
             "*Judge*: LLM grade against the reference answer (100% correct, 50% partly correct, 0% wrong). "
-            "*Key terms*: share of must-mention terms present. *Cited expected files*: share of expected files the answer cites. "
+            "*Key terms*: share of must-mention terms present. *Cited expected files*: share of expected files the answer cites (with or without line numbers). "
             "*Invalid citations*: citations to a missing file or past the end of a file.",
             "",
             "| System | Judge | Key terms | Cited expected files | Invalid citations | Tool steps | Latency |",
