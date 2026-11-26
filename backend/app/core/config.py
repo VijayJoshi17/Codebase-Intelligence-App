@@ -58,7 +58,10 @@ class Settings:
     embedding_batch_size: int = field(default_factory=lambda: _int("EMBEDDING_BATCH_SIZE", 64))
 
     # --- OpenAI-compatible chat API (LLM_PROVIDER=openai) ---
-    openai_api_key: str | None = field(default_factory=lambda: os.environ.get("OPENAI_API_KEY") or None)
+    # OPENROUTER_API_KEY is accepted too, since the default base URL is OpenRouter's.
+    openai_api_key: str | None = field(
+        default_factory=lambda: os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or None
+    )
     openai_base_url: str = field(
         default_factory=lambda: os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
     )
@@ -105,6 +108,11 @@ class Settings:
     # keep a structural summary built from their files and symbols).
     graph_summary_limit: int = field(default_factory=lambda: _int("GRAPH_SUMMARY_LIMIT", 24))
     history_turns: int = field(default_factory=lambda: _int("HISTORY_TURNS", 6))
+    # Rewrite follow-ups ("how are errors handled in that?") into standalone questions before
+    # searching, so retrieval finds the code the conversation is about. Costs one short LLM call.
+    rewrite_followups: bool = field(
+        default_factory=lambda: os.environ.get("REWRITE_FOLLOWUPS", "true").strip().lower() not in {"0", "false", "no"}
+    )
 
     # --- Agentic (Deep) mode ---
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 6))

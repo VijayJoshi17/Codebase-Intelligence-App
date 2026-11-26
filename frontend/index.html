@@ -6,6 +6,15 @@
     <meta name="description" content="Ask natural-language questions about any GitHub repository." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Codebase Intelligence</title>
+    <script>
+      // Set the theme before first paint so there's no flash (kept in sync with src/lib/theme.ts).
+      (function () {
+        var mode = "system";
+        try { mode = localStorage.getItem("codeintel-theme") || "system"; } catch (e) {}
+        var light = mode === "light" || (mode !== "dark" && window.matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

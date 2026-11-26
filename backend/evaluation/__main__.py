@@ -75,7 +75,12 @@ def regrade(paths: list[str], settings: Settings, out_dir: str) -> int:
             r.judge_score, r.judge_reason = verdict.normalised, verdict.reason
             print(f"  [{i}/{len(graded)}] {r.question_id} {r.system:<5} judge={r.judge_score}", flush=True)
         meta = {**data["meta"], "judge": f"{settings.provider}: {settings.generation_model}"}
-        _write_report(out_dir, f"{Path(path).stem}-judged-{settings.generation_model.replace(':', '-')}", results, meta)
+        _write_report(
+            out_dir,
+            f"{Path(path).stem}-judged-{settings.generation_model.replace(':', '-').replace('/', '-')}",
+            results,
+            meta,
+        )
     return 0
 
 

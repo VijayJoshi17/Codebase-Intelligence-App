@@ -29,7 +29,7 @@ def provider(ollama_settings, fake):
 
 
 def test_provider_selection():
-    base = Settings()
+    base = replace(Settings(), openai_api_key=None)  # ignore a key in the developer's .env
     assert replace(base, llm_provider="auto", gemini_api_key=None).provider == "ollama"
     assert replace(base, llm_provider="auto", gemini_api_key="k").provider == "gemini"
     assert replace(base, llm_provider="ollama", gemini_api_key="k").provider == "ollama"

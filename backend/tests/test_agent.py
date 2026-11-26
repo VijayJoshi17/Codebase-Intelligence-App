@@ -34,6 +34,9 @@ class ScriptedModel:
 
     def stream(self, system, history, prompt):
         self.streams.append({"system": system, "prompt": prompt})
+        if system.startswith("You rewrite follow-up questions"):
+            yield getattr(self, "rewrite_reply", None) or prompt.split("Follow-up question: ")[1].split("\n")[0]
+            return
         if system.startswith("You describe one part of a codebase"):
             yield "Title: Sample module\nSummary: Sample summary."
             return

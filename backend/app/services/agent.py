@@ -471,8 +471,14 @@ class Agent:
         history: list[ChatTurn],
         kg: KnowledgeGraph | None,
         graph: Graph,
+        standalone: str | None = None,
     ) -> Iterator[dict]:
-        """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events."""
+        """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events.
+
+        ``standalone`` is the question rewritten to stand on its own (a follow-up's "that"
+        replaced with what it refers to); it steers the research, while ``question`` is answered.
+        """
+        standalone = standalone or question
         max_steps = max(1, self.settings.agent_max_steps)
         tools = CodeTools(repo_id, self.retriever, self.store, kg, graph)
         system = AGENT_SYSTEM.format(repo=repo_name, max_steps=max_steps)
@@ -485,9 +491,14 @@ class Agent:
                 + "\n".join(f"{t.role.capitalize()}: {t.content[:600]}" for t in earlier)
                 + "\n\n"
             )
+        asked = f"Question: {question}"
+        if standalone != question:
+            asked += f"\n(In the context of this conversation, this asks: {standalone})"
         # Start from Fast mode's GraphRAG search. Small models in particular pick worse first
         # steps than the index does; seeding means Deep mode never has less evidence than Fast.
-        initial = self.retriever.retrieve(repo_id, question)
+        # A follow-up is searched with its standalone rewrite plus the user's own wording.
+        query = question if standalone == question else f"{standalone}\n{question}"
+        initial = self.retriever.retrieve(repo_id, query)
         seed = initial.chunks[:SEED_RESULTS]
         for item in seed:
             tools.evidence[item.chunk.id] = item
@@ -506,7 +517,7 @@ class Agent:
         messages = [
             AgentMessage(
                 "user",
-                f"{context}Question: {question}\n\n"
+                f"{context}{asked}\n\n"
                 f"A search of the index already found these excerpts. Read further with the tools only if they "
                 f"are not enough to answer:\n{found}",
             )
@@ -553,6 +564,6 @@ class Agent:
                 yield {"type": "token", "text": piece}
             return
         # Out of steps (or the model never answered): write the answer from everything gathered.
-        prompt = build_prompt(question, retrieval, graph)
+        prompt = build_prompt(question, retrieval, graph, standalone)
         for token in self.generator.stream(SYSTEM_PROMPT.format(repo=repo_name), earlier, prompt):
             yield {"type": "token", "text": token}
