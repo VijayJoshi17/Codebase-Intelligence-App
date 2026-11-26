@@ -1,24 +1,59 @@
-import { AlertCircle, Eraser, SendHorizontal, Square } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowUp, CornerDownLeft, Eraser, Square } from "lucide-react";
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "../hooks/useChat";
-import type { Repo } from "../lib/types";
+import { api } from "../lib/api";
+import { safeStorage } from "../lib/format";
+import type { Citation } from "../lib/highlight";
+import type { ChatMessage, ChatMode, Repo } from "../lib/types";
+import { AgentTrace } from "./AgentTrace";
 import { Markdown } from "./Markdown";
 import { SourceList } from "./SourceList";
+import { SourcePeek } from "./SourcePeek";
 
-const EXAMPLES = [
-  "What does this project do, and how is it structured?",
-  "Where is the main entry point?",
-  "How is configuration loaded?",
-  "Which files handle data storage or database access?",
+const GENERAL_QUESTIONS = [
+  "What does this project do, and how is it organised?",
+  "Where does execution start?",
   "How are errors handled?",
-  "What are the most important modules to read first?",
+  "Which modules should I read first?",
 ];
+
+/** Suggestions that mention this repo's most imported file, so they could only belong here. */
+function useSuggestions(repo: Repo): string[] {
+  const [hub, setHub] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setHub(null);
+    api
+      .graph(repo.id)
+      .then((g) => {
+        const top = [...g.nodes].sort((a, b) => b.imported_by - a.imported_by)[0];
+        if (!cancelled && top && top.imported_by > 0) setHub(top.id);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [repo.id]);
+  return hub ? [`What does ${hub} do, and which files depend on it?`, ...GENERAL_QUESTIONS.slice(0, 3)] : GENERAL_QUESTIONS;
+}
+
+interface Peek {
+  citation: Citation;
+  message: ChatMessage;
+}
 
 export function ChatPanel({ repo }: { repo: Repo }) {
   const { messages, busy, send, stop, clear } = useChat(repo.id);
   const [draft, setDraft] = useState("");
+  const [peek, setPeek] = useState<Peek | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const suggestions = useSuggestions(repo);
+  const [mode, setModeState] = useState<ChatMode>(() => safeStorage.get<ChatMode>("codeintel.mode", "fast"));
+  const setMode = (next: ChatMode) => {
+    setModeState(next);
+    safeStorage.set("codeintel.mode", next);
+  };
 
   useEffect(() => {
     const el = scroller.current;
@@ -27,11 +62,14 @@ export function ChatPanel({ repo }: { repo: Repo }) {
 
   useEffect(() => {
     input.current?.focus();
+    setPeek(null);
   }, [repo.id]);
+
+  const closePeek = useCallback(() => setPeek(null), []);
 
   const submit = (text = draft) => {
     if (!text.trim() || busy) return;
-    void send(text);
+    void send(text, mode);
     setDraft("");
   };
 
@@ -42,82 +80,128 @@ export function ChatPanel({ repo }: { repo: Repo }) {
     }
   };
 
+  // Pair each answer with the question that produced it.
+  const turns: { question: ChatMessage; answer?: ChatMessage }[] = [];
+  for (const m of messages) {
+    if (m.role === "user") turns.push({ question: m });
+    else if (turns.length) turns[turns.length - 1].answer = m;
+  }
+
   return (
-    <section className="chat">
-      <div className="chat-scroll" ref={scroller}>
-        {messages.length === 0 ? (
-          <div className="chat-empty">
-            <h2>Ask anything about {repo.name}</h2>
-            <p className="muted">Answers are grounded in the indexed code and cite the files and lines they used.</p>
-            <div className="examples">
-              {EXAMPLES.map((example) => (
-                <button key={example} className="example" onClick={() => submit(example)}>
-                  {example}
+    <div className={`chat-layout${peek ? " with-peek" : ""}`}>
+      <section className="chat">
+        <div className="chat-scroll" ref={scroller}>
+          <div className="chat-column">
+            {turns.length === 0 ? (
+              <div className="chat-empty">
+                <h2>Ask about {repo.name}</h2>
+                <p className="secondary">Answers cite the files and line ranges they use. Click a citation to see the code.</p>
+                <ul className="suggestions">
+                  {suggestions.map((q) => (
+                    <li key={q}>
+                      <button onClick={() => submit(q)}>
+                        <span>{q}</span>
+                        <CornerDownLeft size={14} className="muted" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <ol className="turns">
+                {turns.map(({ question, answer }) => (
+                  <li key={question.id} className="turn">
+                    <p className="question">{question.content}</p>
+                    {answer && (
+                      <div className="answer">
+                        {answer.mode === "deep" && (answer.steps?.length || answer.pending) ? (
+                          <AgentTrace
+                            steps={answer.steps ?? []}
+                            live={!!answer.pending && !answer.content}
+                            onOpen={(citation) => setPeek({ citation, message: answer })}
+                          />
+                        ) : null}
+                        {answer.sources && (
+                          <SourceList sources={answer.sources} modules={answer.modules} active={peek?.message.id === answer.id ? peek.citation : null} onOpen={(citation) => setPeek({ citation, message: answer })} />
+                        )}
+                        {answer.content ? (
+                          <div className={answer.pending ? "streaming" : undefined}>
+                            <Markdown text={answer.content} onCite={(citation) => setPeek({ citation, message: answer })} />
+                          </div>
+                        ) : (
+                          answer.pending &&
+                          answer.mode !== "deep" && <p className="muted pending">{answer.sources ? `Reading ${answer.sources.length} sources` : `Searching ${repo.chunk_count} chunks`}</p>
+                        )}
+                        {answer.error && (
+                          <p className="answer-error">
+                            <AlertCircle size={16} /> {answer.error}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+
+        <div className="composer-wrap">
+          <div className="composer">
+            <textarea
+              ref={input}
+              rows={1}
+              value={draft}
+              placeholder={`Ask about ${repo.name}`}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              aria-label="Question"
+            />
+            <div className="composer-bar">
+              <div className="segmented small mode-switch" role="radiogroup" aria-label="Answer mode">
+                <button
+                  role="radio"
+                  aria-checked={mode === "fast"}
+                  className={mode === "fast" ? "active" : ""}
+                  onClick={() => setMode("fast")}
+                  title="One retrieval pass over the code graph, then answer. Quickest."
+                >
+                  Fast
                 </button>
-              ))}
+                <button
+                  role="radio"
+                  aria-checked={mode === "deep"}
+                  className={mode === "deep" ? "active" : ""}
+                  onClick={() => setMode("deep")}
+                  title="An agent searches, reads code and follows calls before answering. Slower, better for multi-step questions."
+                >
+                  Deep
+                </button>
+              </div>
+              <span className="hint muted">
+                <kbd>Enter</kbd> send <kbd>Shift</kbd>
+                <kbd>Enter</kbd> new line
+              </span>
+              {messages.length > 0 && !busy && (
+                <button className="icon-button" onClick={clear} title="Clear conversation" aria-label="Clear conversation">
+                  <Eraser size={16} />
+                </button>
+              )}
+              {busy ? (
+                <button className="button secondary small" onClick={stop}>
+                  <Square size={12} /> Stop
+                </button>
+              ) : (
+                <button className="send" onClick={() => submit()} disabled={!draft.trim()} aria-label="Send">
+                  <ArrowUp size={16} />
+                </button>
+              )}
             </div>
           </div>
-        ) : (
-          <ol className="messages">
-            {messages.map((m) => (
-              <li key={m.id} className={`message message-${m.role}`}>
-                {m.role === "user" ? (
-                  <div className="bubble">{m.content}</div>
-                ) : (
-                  <div className="answer">
-                    {m.sources && <SourceList sources={m.sources} />}
-                    {m.content ? <Markdown text={m.content} /> : m.pending && <TypingDots />}
-                    {m.error && (
-                      <p className="message-error">
-                        <AlertCircle size={14} /> {m.error}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-
-      <div className="composer">
-        <textarea
-          ref={input}
-          rows={1}
-          value={draft}
-          placeholder={`Ask about ${repo.name}…`}
-          title="Enter to send, Shift+Enter for a new line"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
-          aria-label="Your question"
-        />
-        <div className="composer-actions">
-          {messages.length > 0 && (
-            <button className="icon-button" onClick={clear} title="Clear conversation" aria-label="Clear conversation">
-              <Eraser size={16} />
-            </button>
-          )}
-          {busy ? (
-            <button className="button" onClick={stop} aria-label="Stop generating">
-              <Square size={14} /> Stop
-            </button>
-          ) : (
-            <button className="button primary" onClick={() => submit()} disabled={!draft.trim()} aria-label="Send">
-              <SendHorizontal size={16} />
-            </button>
-          )}
         </div>
-      </div>
-    </section>
-  );
-}
+      </section>
 
-function TypingDots() {
-  return (
-    <span className="typing" aria-label="Thinking">
-      <span />
-      <span />
-      <span />
-    </span>
+      {peek && <SourcePeek repo={repo} citation={peek.citation} sources={peek.message.sources ?? []} onClose={closePeek} />}
+    </div>
   );
 }

@@ -1,28 +1,30 @@
-import hljs from "highlight.js/lib/common";
 import { Check, Copy } from "lucide-react";
-import { useMemo, useState } from "react";
-
-function highlight(code: string, language?: string): string {
-  try {
-    if (language && hljs.getLanguage(language)) return hljs.highlight(code, { language }).value;
-  } catch {
-    /* fall through */
-  }
-  return code.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-}
+import { useEffect, useMemo, useRef, useState } from "react";
+import { highlightLines } from "../lib/highlight";
 
 interface Props {
   code: string;
   language?: string;
+  /** Number of the first line. Omit to hide the line-number gutter. */
   startLine?: number;
+  /** Inclusive line range (in file line numbers) to mark as cited. */
+  highlight?: { start: number; end: number };
   maxHeight?: number;
 }
 
-/** Syntax-highlighted code with optional line numbers and a copy button. */
-export function CodeBlock({ code, language, startLine, maxHeight }: Props) {
-  const html = useMemo(() => highlight(code, language), [code, language]);
+/** A code listing: syntax highlighting, line numbers, cited lines marked, copy button. */
+export function CodeBlock({ code, language, startLine, highlight, maxHeight }: Props) {
+  const lines = useMemo(() => highlightLines(code, language), [code, language]);
   const [copied, setCopied] = useState(false);
-  const lineCount = code.split("\n").length;
+  const scroller = useRef<HTMLDivElement>(null);
+  const first = startLine ?? 1;
+
+  // Bring the first cited line into view inside the listing (not the page).
+  useEffect(() => {
+    const box = scroller.current;
+    const target = box?.querySelector<HTMLElement>(".ln.cited");
+    if (box && target) box.scrollTop = Math.max(0, target.offsetTop - 24);
+  }, [highlight?.start, highlight?.end, code]);
 
   const copy = async () => {
     try {
@@ -35,18 +37,24 @@ export function CodeBlock({ code, language, startLine, maxHeight }: Props) {
   };
 
   return (
-    <div className="code-block" style={maxHeight ? { maxHeight } : undefined}>
-      <button className="code-copy" onClick={copy} title="Copy code" aria-label="Copy code">
+    <div className="code">
+      <button className="code-copy" onClick={copy} title="Copy" aria-label="Copy code">
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </button>
-      <pre>
-        {startLine !== undefined && (
-          <span className="code-gutter" aria-hidden>
-            {Array.from({ length: lineCount }, (_, i) => startLine + i).join("\n")}
-          </span>
-        )}
-        <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
-      </pre>
+      <div className="code-scroll" ref={scroller} style={maxHeight ? { maxHeight } : undefined}>
+        <pre className={startLine === undefined ? "no-gutter" : undefined}>
+          {lines.map((html, i) => {
+            const n = first + i;
+            const cited = highlight && n >= highlight.start && n <= highlight.end;
+            return (
+              <div key={i} className={`ln${cited ? " cited" : ""}`}>
+                {startLine !== undefined && <span className="ln-no">{n}</span>}
+                <code className="hljs" dangerouslySetInnerHTML={{ __html: html || " " }} />
+              </div>
+            );
+          })}
+        </pre>
+      </div>
     </div>
   );
 }

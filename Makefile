@@ -1,9 +1,13 @@
-.PHONY: install backend frontend test lint build docker
+.PHONY: install models backend frontend test lint build docker
 
 install:          ## Install backend (into .venv) and frontend dependencies
 	python3 -m venv .venv
 	.venv/bin/pip install -r backend/requirements-dev.txt
 	cd frontend && npm install
+
+models:           ## Pull the default local Ollama models
+	ollama pull qwen2.5-coder:7b
+	ollama pull nomic-embed-text
 
 backend:          ## Run the API on :8000 with auto-reload
 	cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000

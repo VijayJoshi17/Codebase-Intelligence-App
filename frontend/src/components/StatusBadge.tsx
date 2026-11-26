@@ -1,22 +1,27 @@
 import { STATUS_LABELS } from "../lib/format";
 import { BUSY_STATUSES, type Repo } from "../lib/types";
 
-export function StatusBadge({ repo }: { repo: Repo }) {
-  const busy = BUSY_STATUSES.includes(repo.status);
-  return (
-    <span className={`badge badge-${busy ? "busy" : repo.status}`}>
-      {busy && <span className="spinner" aria-hidden />}
-      {STATUS_LABELS[repo.status] ?? repo.status}
-    </span>
-  );
+export function isBusy(repo: Repo): boolean {
+  return BUSY_STATUSES.includes(repo.status);
 }
 
-export function ProgressBar({ repo }: { repo: Repo }) {
-  if (!BUSY_STATUSES.includes(repo.status)) return null;
-  const pct = repo.progress_total ? Math.round((repo.progress_done / repo.progress_total) * 100) : null;
+/** Small status dot: neutral when ready, amber while working, red on failure. */
+export function StatusDot({ repo }: { repo: Repo }) {
+  const kind = repo.status === "failed" ? "failed" : isBusy(repo) ? "busy" : "ready";
+  return <span className={`status-dot ${kind}`} role="img" aria-label={STATUS_LABELS[repo.status] ?? repo.status} />;
+}
+
+export function progressPercent(repo: Repo): number | null {
+  if ((repo.status !== "embedding" && repo.status !== "graphing") || !repo.progress_total) return null;
+  return Math.round((repo.progress_done / repo.progress_total) * 100);
+}
+
+export function ProgressLine({ repo }: { repo: Repo }) {
+  const pct = progressPercent(repo);
+  if (pct === null) return null;
   return (
-    <div className="progress" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`progress-fill ${pct === null ? "indeterminate" : ""}`} style={pct !== null ? { width: `${pct}%` } : undefined} />
+    <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="progress-fill" style={{ transform: `scaleX(${pct / 100})` }} />
     </div>
   );
 }

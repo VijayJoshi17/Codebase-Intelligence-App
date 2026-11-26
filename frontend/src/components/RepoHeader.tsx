@@ -1,56 +1,61 @@
-import { ExternalLink } from "lucide-react";
-import { compactNumber, languageColor, languageLabel } from "../lib/format";
+import { ExternalLink, FileText, MessageSquare, Network } from "lucide-react";
+import { formatNumber, languageLabel } from "../lib/format";
 import type { Repo } from "../lib/types";
 
-/** Repository title, GitHub link, headline stats and a language breakdown bar. */
-export function RepoHeader({ repo }: { repo: Repo }) {
+export type Tab = "chat" | "graph" | "explorer";
+
+export const TABS: { id: Tab; label: string; icon: typeof MessageSquare }[] = [
+  { id: "chat", label: "Ask", icon: MessageSquare },
+  { id: "graph", label: "Graph", icon: Network },
+  { id: "explorer", label: "Files", icon: FileText },
+];
+
+interface Props {
+  repo: Repo;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+}
+
+/** Page header: repository name, quiet meta line and the view switcher. */
+export function RepoHeader({ repo, tab, onTab }: Props) {
   const languages = Object.entries(repo.languages);
   const total = languages.reduce((sum, [, n]) => sum + n, 0) || 1;
-  const top = languages.slice(0, 6);
+  const main = languages[0];
 
   return (
-    <header className="repo-header">
-      <div className="repo-title-row">
+    <header className="page-header">
+      <div className="page-title">
         <h1>
           <span className="muted">{repo.owner} / </span>
           {repo.name}
         </h1>
-        <a className="button ghost small" href={repo.url} target="_blank" rel="noreferrer noopener">
-          GitHub <ExternalLink size={14} />
+        <p className="page-meta mono">
+          {repo.branch && <span>{repo.branch}</span>}
+          {repo.commit && <span>{repo.commit.slice(0, 7)}</span>}
+          <span>{formatNumber(repo.file_count)} files</span>
+          <span>{formatNumber(repo.chunk_count)} chunks</span>
+          {repo.community_count > 0 && <span>{formatNumber(repo.community_count)} modules</span>}
+          {repo.symbol_count > 0 && <span>{formatNumber(repo.symbol_count)} symbols</span>}
+          {main && (
+            <span>
+              {languageLabel(main[0])} {Math.round((main[1] / total) * 100)}%
+            </span>
+          )}
+        </p>
+      </div>
+      <div className="page-actions">
+        <div className="segmented" role="tablist" aria-label="View">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => onTab(id)}>
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
+        <a className="icon-button" href={repo.url} target="_blank" rel="noreferrer noopener" title="Open on GitHub" aria-label="Open on GitHub">
+          <ExternalLink size={16} />
         </a>
       </div>
-      <div className="stats">
-        <Stat label="Files" value={compactNumber(repo.file_count)} />
-        <Stat label="Chunks" value={compactNumber(repo.chunk_count)} />
-        <Stat label="Import links" value={compactNumber(repo.edge_count)} />
-        {repo.commit && <Stat label={repo.branch ?? "Commit"} value={repo.commit.slice(0, 7)} mono />}
-      </div>
-      {top.length > 0 && (
-        <div className="lang-breakdown">
-          <div className="lang-bar" aria-hidden>
-            {languages.map(([lang, n]) => (
-              <span key={lang} style={{ width: `${(n / total) * 100}%`, background: languageColor(lang) }} title={`${languageLabel(lang)}: ${n} files`} />
-            ))}
-          </div>
-          <ul className="lang-legend">
-            {top.map(([lang, n]) => (
-              <li key={lang}>
-                <span className="dot" style={{ background: languageColor(lang) }} />
-                {languageLabel(lang)} <span className="muted">{Math.round((n / total) * 100)}%</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </header>
-  );
-}
-
-function Stat({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="stat">
-      <span className={`stat-value ${mono ? "mono" : ""}`}>{value}</span>
-      <span className="stat-label">{label}</span>
-    </div>
   );
 }

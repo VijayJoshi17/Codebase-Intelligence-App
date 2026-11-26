@@ -50,9 +50,12 @@ class RepoRef:
         return f"{slug}-{digest}" if slug else f"repo-{digest}"
 
 
+_SHORTHAND_RE = re.compile(rf"^(?P<owner>{_OWNER})/(?P<repo>{_REPO})$")
+
+
 def parse_repo_url(url: str) -> RepoRef:
     candidate = (url or "").strip()
-    match = _URL_RE.match(candidate)
+    match = _SHORTHAND_RE.match(candidate) or _URL_RE.match(candidate)
     if not match:
         raise InvalidRepoUrl("Expected a GitHub repository URL like https://github.com/owner/repo")
     owner, name = match.group("owner"), match.group("repo")

@@ -1,7 +1,6 @@
-import { ExternalLink, FileCode2, Search } from "lucide-react";
+import { ExternalLink, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import { languageColor } from "../lib/format";
 import type { Chunk, Repo, RepoFile } from "../lib/types";
 import { CodeBlock } from "./CodeBlock";
 
@@ -11,7 +10,7 @@ interface Props {
   onSelectPath: (path: string) => void;
 }
 
-/** Browse indexed files and see exactly how each was chunked for retrieval. */
+/** Browse indexed files and see exactly how each was split for retrieval. */
 export function ExplorerPanel({ repo, selectedPath, onSelectPath }: Props) {
   const [files, setFiles] = useState<RepoFile[] | null>(null);
   const [chunks, setChunks] = useState<Chunk[] | null>(null);
@@ -30,7 +29,6 @@ export function ExplorerPanel({ repo, selectedPath, onSelectPath }: Props) {
     };
   }, [repo.id, repo.indexed_at]);
 
-  // Default to the first file once the list arrives.
   useEffect(() => {
     if (files?.length && !selectedPath) onSelectPath(files[0].path);
   }, [files, selectedPath, onSelectPath]);
@@ -66,58 +64,50 @@ export function ExplorerPanel({ repo, selectedPath, onSelectPath }: Props) {
     <section className="explorer">
       <div className="file-pane">
         <div className="search">
-          <Search size={14} />
-          <input placeholder={`Filter ${files?.length ?? ""} files…`} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter files" />
+          <Search size={16} />
+          <input placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter files" />
         </div>
         <div className="file-list">
-          {!files && !error && <p className="muted small pad">Loading files…</p>}
+          {!files && !error && <p className="muted small inset-sm">Loading</p>}
           {grouped.map(([dir, list]) => (
             <div key={dir} className="file-group">
-              <div className="file-dir mono">{dir}</div>
+              <p className="file-dir mono">{dir}</p>
               {list.map((file) => (
-                <button
-                  key={file.path}
-                  className={`file-item ${file.path === selectedPath ? "active" : ""}`}
-                  onClick={() => onSelectPath(file.path)}
-                  title={file.path}
-                >
-                  <span className="dot" style={{ background: languageColor(file.language) }} />
+                <button key={file.path} className={`file-row${file.path === selectedPath ? " active" : ""}`} onClick={() => onSelectPath(file.path)} title={file.path}>
                   <span className="file-name">{file.path.split("/").pop()}</span>
-                  <span className="muted small">{file.chunk_count}</span>
+                  <span className="mono muted">{file.chunk_count}</span>
                 </button>
               ))}
             </div>
           ))}
-          {files && grouped.length === 0 && <p className="muted small pad">No files match “{filter}”.</p>}
+          {files && grouped.length === 0 && <p className="muted small inset-sm">No files match “{filter}”</p>}
         </div>
       </div>
 
       <div className="chunk-pane">
-        {error && <p className="form-error pad">{error}</p>}
+        {error && <p className="field-error">{error}</p>}
         {selectedPath && (
           <div className="chunk-pane-header">
-            <FileCode2 size={16} />
             <span className="mono">{selectedPath}</span>
-            <span className="muted small">{chunks ? `${chunks.length} chunk${chunks.length === 1 ? "" : "s"}` : ""}</span>
+            <span className="mono muted">{chunks ? `${chunks.length} ${chunks.length === 1 ? "chunk" : "chunks"}` : ""}</span>
             {fileUrl && (
               <a className="icon-button" href={fileUrl} target="_blank" rel="noreferrer noopener" title="Open on GitHub" aria-label="Open on GitHub">
-                <ExternalLink size={14} />
+                <ExternalLink size={16} />
               </a>
             )}
           </div>
         )}
-        {selectedPath && !chunks && !error && <p className="muted pad">Loading chunks…</p>}
+        {selectedPath && !chunks && !error && <p className="muted">Loading</p>}
         <ol className="chunk-list">
-          {chunks?.map((chunk, i) => (
-            <li key={chunk.id} className="chunk">
-              <div className="chunk-meta">
-                <span className="chunk-index">#{i + 1}</span>
-                <span className={`kind kind-${chunk.kind}`}>{chunk.kind}</span>
-                {chunk.symbol && <span className="symbol mono">{chunk.symbol}</span>}
-                <span className="muted small">
+          {chunks?.map((chunk) => (
+            <li key={chunk.id}>
+              <p className="chunk-meta mono">
+                <span>{chunk.kind}</span>
+                {chunk.symbol && <span className="chunk-symbol">{chunk.symbol}</span>}
+                <span>
                   lines {chunk.start_line}–{chunk.end_line}
                 </span>
-              </div>
+              </p>
               <CodeBlock code={chunk.text} language={chunk.language} startLine={chunk.start_line} />
             </li>
           ))}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { safeStorage, uid } from "../lib/format";
-import type { ChatMessage } from "../lib/types";
+import type { ChatMessage, ChatMode } from "../lib/types";
 
 const HISTORY_FOR_MODEL = 8;
 const storageKey = (repoId: string) => `codeintel.chat.${repoId}`;
@@ -27,7 +27,7 @@ export function useChat(repoId: string) {
     setMessages((list) => list.map((m) => (m.id === id ? update(m) : m)));
 
   const send = useCallback(
-    async (question: string) => {
+    async (question: string, mode: ChatMode = "fast") => {
       const text = question.trim();
       if (!text || busy) return;
 
@@ -37,14 +37,15 @@ export function useChat(repoId: string) {
         .map(({ role, content }) => ({ role, content }));
       const userMsg: ChatMessage = { id: uid(), role: "user", content: text };
       const answerId = uid();
-      setMessages((list) => [...list, userMsg, { id: answerId, role: "assistant", content: "", pending: true }]);
+      setMessages((list) => [...list, userMsg, { id: answerId, role: "assistant", content: "", pending: true, mode, steps: [] }]);
       setBusy(true);
 
       const abort = new AbortController();
       controller.current = abort;
       try {
-        for await (const event of api.chat(repoId, text, history, abort.signal)) {
-          if (event.type === "sources") patch(answerId, (m) => ({ ...m, sources: event.sources }));
+        for await (const event of api.chat(repoId, text, history, abort.signal, mode)) {
+          if (event.type === "step") patch(answerId, (m) => ({ ...m, steps: [...(m.steps ?? []), event.step] }));
+          else if (event.type === "sources") patch(answerId, (m) => ({ ...m, sources: event.sources, modules: event.modules ?? [] }));
           else if (event.type === "token") patch(answerId, (m) => ({ ...m, content: m.content + event.text }));
           else if (event.type === "error") patch(answerId, (m) => ({ ...m, error: event.message }));
         }

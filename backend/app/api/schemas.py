@@ -29,19 +29,27 @@ class RepoOut(BaseModel):
     file_count: int
     chunk_count: int
     edge_count: int
+    symbol_count: int
+    call_count: int
+    community_count: int
     languages: dict[str, int]
+    embedding_model: str | None
+    needs_reindex: bool = False
     created_at: str
     updated_at: str
     indexed_at: str | None
 
     @classmethod
-    def from_record(cls, record: RepoRecord) -> RepoOut:
-        return cls(full_name=record.full_name, **record.__dict__)
+    def from_record(cls, record: RepoRecord, embedding_id: str | None = None) -> RepoOut:
+        stale = bool(embedding_id and record.embedding_model and record.embedding_model != embedding_id)
+        return cls(full_name=record.full_name, needs_reindex=stale, **record.__dict__)
 
 
 class HealthOut(BaseModel):
     status: Literal["ok"] = "ok"
+    provider: str
     llm_configured: bool
+    llm_message: str | None
     generation_model: str
     embedding_model: str
 
@@ -53,6 +61,8 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
+    # fast: one GraphRAG retrieval pass. deep: an agent researches with tools first (slower).
+    mode: Literal["fast", "deep"] = "fast"
     history: list[ChatMessage] = Field(default_factory=list, max_length=50)
 
 
@@ -66,6 +76,7 @@ class SourceOut(BaseModel):
     symbol: str | None
     match: str
     similarity: float | None
+    note: str | None
     snippet: str
     url: str
 
@@ -94,6 +105,7 @@ class GraphNode(BaseModel):
     directory: str
     imports: int
     imported_by: int
+    module: int | None
 
 
 class GraphEdge(BaseModel):
@@ -101,7 +113,19 @@ class GraphEdge(BaseModel):
     target: str
 
 
+class ModuleOut(BaseModel):
+    """A community from the knowledge graph, with its summary."""
+
+    id: int
+    title: str
+    summary: str
+    files: list[str]
+    key_symbols: list[str]
+    generated: bool
+
+
 class GraphOut(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     total_files: int
+    modules: list[ModuleOut]

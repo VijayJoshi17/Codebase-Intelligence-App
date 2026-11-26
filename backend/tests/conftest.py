@@ -46,6 +46,11 @@ class FakeGenerator:
         self.calls = []
 
     def stream(self, system, history, prompt):
+        if system.startswith("You describe one part of a codebase"):
+            self.summary_prompts = getattr(self, "summary_prompts", []) + [prompt]
+            yield "Title: Authentication helpers\n"
+            yield "Summary: Checks user passwords using slug helpers."
+            return
         self.calls.append({"system": system, "history": history, "prompt": prompt})
         yield "The answer "
         yield "is in `pkg/core.py:1-5`."
@@ -85,7 +90,15 @@ def sample_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return replace(Settings(), data_dir=tmp_path / "data", gemini_api_key=None, embedding_batch_size=3)
+    return replace(
+        Settings(),
+        data_dir=tmp_path / "data",
+        llm_provider="auto",
+        gemini_api_key=None,
+        generation_model_override=None,
+        embedding_model_override=None,
+        embedding_batch_size=3,
+    )
 
 
 @pytest.fixture

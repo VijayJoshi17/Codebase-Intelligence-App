@@ -20,14 +20,16 @@ from app.api.schemas import (
     GraphOut,
     HealthOut,
     IndexRequest,
+    ModuleOut,
     RepoOut,
     SourceOut,
 )
-from app.core.errors import AppError, RepoNotFound, RepoNotReady
+from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotReady
 from app.services.container import Services
 from app.services.generation import stream_answer
 from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
+from app.services.retrieval import Retrieval
 from app.services.scanner import detect_language
 
 log = logging.getLogger(__name__)
@@ -38,6 +40,10 @@ MAX_GRAPH_NODES = 600
 
 def get_services(request: Request) -> Services:
     return request.app.state.services
+
+
+def _out(services: Services, record: RepoRecord) -> RepoOut:
+    return RepoOut.from_record(record, services.settings.embedding_id)
 
 
 def _require_repo(services: Services, repo_id: str, ready: bool = True) -> RepoRecord:
@@ -56,8 +62,11 @@ def _require_repo(services: Services, repo_id: str, ready: bool = True) -> RepoR
 
 @router.get("/health", response_model=HealthOut)
 def health(services: Services = Depends(get_services)) -> HealthOut:
+    status = services.llm_status()
     return HealthOut(
-        llm_configured=services.llm_configured,
+        provider=services.settings.provider,
+        llm_configured=status.ready,
+        llm_message=status.message,
         generation_model=services.settings.generation_model,
         embedding_model=services.settings.embedding_model,
     )
@@ -65,19 +74,20 @@ def health(services: Services = Depends(get_services)) -> HealthOut:
 
 @router.get("/repos", response_model=list[RepoOut])
 def list_repos(services: Services = Depends(get_services)) -> list[RepoOut]:
-    return [RepoOut.from_record(r) for r in services.registry.list()]
+    return [_out(services, r) for r in services.registry.list()]
 
 
 @router.post("/repos", response_model=RepoOut, status_code=status.HTTP_202_ACCEPTED)
 def index_repo(body: IndexRequest, services: Services = Depends(get_services)) -> RepoOut:
-    if not services.llm_configured:
-        raise AppError("GEMINI_API_KEY is not configured on the server.")
-    return RepoOut.from_record(services.indexer.submit(body.url, force=body.force))
+    status = services.llm_status()
+    if not status.ready:
+        raise ConfigurationError(status.message or "The language model provider is not available.")
+    return _out(services, services.indexer.submit(body.url, force=body.force))
 
 
 @router.get("/repos/{repo_id}", response_model=RepoOut)
 def get_repo(repo_id: str, services: Services = Depends(get_services)) -> RepoOut:
-    return RepoOut.from_record(_require_repo(services, repo_id, ready=False))
+    return _out(services, _require_repo(services, repo_id, ready=False))
 
 
 @router.delete("/repos/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -112,6 +122,8 @@ def list_chunks(
 def get_graph(repo_id: str, include_isolated: bool = False, services: Services = Depends(get_services)) -> GraphOut:
     _require_repo(services, repo_id)
     graph = services.graphs.load(repo_id)
+    kg = services.knowledge.load(repo_id)
+    file_module = kg.file_community if kg else {}
 
     def degree(path: str) -> int:
         return len(graph[path]["imports"]) + len(graph[path]["imported_by"])
@@ -128,11 +140,19 @@ def get_graph(repo_id: str, include_isolated: bool = False, services: Services =
             directory=posixpath.dirname(p) or ".",
             imports=len(graph[p]["imports"]),
             imported_by=len(graph[p]["imported_by"]),
+            module=file_module.get(p),
         )
         for p in paths
     ]
     edges = [GraphEdge(source=p, target=t) for p in paths for t in graph[p]["imports"] if t in keep]
-    return GraphOut(nodes=nodes, edges=edges, total_files=len(graph))
+    modules = [_module_out(c) for c in kg.communities] if kg else []
+    return GraphOut(nodes=nodes, edges=edges, total_files=len(graph), modules=modules)
+
+
+def _module_out(c) -> ModuleOut:
+    return ModuleOut(
+        id=c.id, title=c.title, summary=c.summary, files=c.files, key_symbols=c.key_symbols, generated=c.generated
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -144,13 +164,7 @@ def _source_url(record: RepoRecord, path: str, start: int, end: int) -> str:
     return f"{record.url}/blob/{record.commit or 'HEAD'}/{path}#L{start}-L{end}"
 
 
-@router.post("/repos/{repo_id}/chat")
-def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
-    """Streams NDJSON events: ``sources`` once, then ``token``s, then ``done`` (or ``error``)."""
-    record = _require_repo(services, repo_id)
-    retrieved = services.retriever.retrieve(repo_id, body.question)
-    graph = services.graphs.load(repo_id)
-
+def _sources_event(record: RepoRecord, retrieval: Retrieval) -> str:
     sources = [
         SourceOut(
             id=r.chunk.id,
@@ -162,26 +176,58 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
             symbol=r.chunk.symbol,
             match=r.match,
             similarity=round(r.similarity, 4) if r.similarity is not None else None,
+            note=r.note,
             snippet=r.chunk.text,
             url=_source_url(record, r.chunk.path, r.chunk.start_line, r.chunk.end_line),
         ).model_dump()
-        for r in retrieved
+        for r in retrieval.chunks
     ]
+    modules = [_module_out(c).model_dump() for c in retrieval.communities]
+    return json.dumps({"type": "sources", "sources": sources, "modules": modules}) + "\n"
+
+
+@router.post("/repos/{repo_id}/chat")
+def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
+    """Streams NDJSON events, then ``done`` (or ``error``).
+
+    * fast mode: ``sources`` (code chunks and module summaries from GraphRAG), then ``token``s.
+    * deep mode: one ``step`` per tool call the agent makes, then ``sources`` (everything it read),
+      then ``token``s.
+    """
+    record = _require_repo(services, repo_id)
+    if record.embedding_model and record.embedding_model != services.settings.embedding_id:
+        raise RepoNotReady(
+            f"This repository was indexed with {record.embedding_model}, but the server now uses "
+            f"{services.settings.embedding_id}. Re-index it to chat."
+        )
+    graph = services.graphs.load(repo_id)
     history = [ChatTurn(m.role, m.content) for m in body.history]
 
+    def fast() -> Iterator[str]:
+        retrieval = services.retriever.retrieve(repo_id, body.question)
+        yield _sources_event(record, retrieval)
+        for token in stream_answer(
+            services.generator,
+            record.full_name,
+            body.question,
+            retrieval,
+            graph,
+            history,
+            services.settings.history_turns,
+        ):
+            yield json.dumps({"type": "token", "text": token}) + "\n"
+
+    def deep() -> Iterator[str]:
+        kg = services.knowledge.load(repo_id)
+        for event in services.agent.run(repo_id, record.full_name, body.question, history, kg, graph):
+            if event["type"] == "sources":
+                yield _sources_event(record, event["retrieval"])
+            else:
+                yield json.dumps(event) + "\n"
+
     def events() -> Iterator[str]:
-        yield json.dumps({"type": "sources", "sources": sources}) + "\n"
         try:
-            for token in stream_answer(
-                services.generator,
-                record.full_name,
-                body.question,
-                retrieved,
-                graph,
-                history,
-                services.settings.history_turns,
-            ):
-                yield json.dumps({"type": "token", "text": token}) + "\n"
+            yield from (deep() if body.mode == "deep" else fast())
         except AppError as exc:
             yield json.dumps({"type": "error", "message": exc.message}) + "\n"
             return

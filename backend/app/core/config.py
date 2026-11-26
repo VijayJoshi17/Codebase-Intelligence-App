@@ -26,14 +26,31 @@ def _list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+DEFAULT_MODELS = {
+    "gemini": {"generation": "gemini-2.5-flash", "embedding": "gemini-embedding-001"},
+    "ollama": {"generation": "qwen2.5-coder:7b", "embedding": "nomic-embed-text"},
+}
+
+
 @dataclass(frozen=True)
 class Settings:
     # --- LLM provider ---
+    # "auto" uses Gemini when GEMINI_API_KEY is set, otherwise a local Ollama server.
+    llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "auto").strip().lower())
     gemini_api_key: str | None = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY") or None)
-    generation_model: str = field(default_factory=lambda: os.environ.get("GENERATION_MODEL", "gemini-2.5-flash"))
-    embedding_model: str = field(default_factory=lambda: os.environ.get("EMBEDDING_MODEL", "gemini-embedding-001"))
-    embedding_dimensions: int = field(default_factory=lambda: _int("EMBEDDING_DIMENSIONS", 768))
+    # Empty means "use the provider's default" (see DEFAULT_MODELS).
+    generation_model_override: str | None = field(default_factory=lambda: os.environ.get("GENERATION_MODEL") or None)
+    embedding_model_override: str | None = field(default_factory=lambda: os.environ.get("EMBEDDING_MODEL") or None)
+    embedding_dimensions: int = field(default_factory=lambda: _int("EMBEDDING_DIMENSIONS", 768))  # Gemini only
     embedding_batch_size: int = field(default_factory=lambda: _int("EMBEDDING_BATCH_SIZE", 64))
+
+    # --- Ollama (local models) ---
+    ollama_base_url: str = field(
+        default_factory=lambda: os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    )
+    ollama_num_ctx: int = field(default_factory=lambda: _int("OLLAMA_NUM_CTX", 8192))
+    ollama_keep_alive: str = field(default_factory=lambda: os.environ.get("OLLAMA_KEEP_ALIVE", "30m"))
+    ollama_timeout: int = field(default_factory=lambda: _int("OLLAMA_TIMEOUT", 600))
 
     # --- GitHub ---
     # Optional token so private repositories can be cloned. Never sent to the browser.
@@ -49,13 +66,46 @@ class Settings:
     # --- Retrieval ---
     top_k: int = field(default_factory=lambda: _int("TOP_K", 8))
     candidate_pool: int = field(default_factory=lambda: _int("CANDIDATE_POOL", 25))
-    max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 3))
+    max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
+
+    # --- GraphRAG ---
+    # Local search: chunks of symbols named in the question and their callers/callees.
+    max_graph_chunks: int = field(default_factory=lambda: _int("MAX_GRAPH_CHUNKS", 4))
+    # Global search: community (module) summaries added to the prompt.
+    community_top_k: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K", 3))
+    community_top_k_broad: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K_BROAD", 8))
+    # How many communities get an LLM-written summary at index time (0 disables; the rest
+    # keep a structural summary built from their files and symbols).
+    graph_summary_limit: int = field(default_factory=lambda: _int("GRAPH_SUMMARY_LIMIT", 24))
     history_turns: int = field(default_factory=lambda: _int("HISTORY_TURNS", 6))
+
+    # --- Agentic (Deep) mode ---
+    agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 6))
 
     # --- HTTP ---
     cors_origins: list[str] = field(
         default_factory=lambda: _list("CORS_ORIGINS", ["http://localhost:5173", "http://127.0.0.1:5173"])
     )
+
+    @property
+    def provider(self) -> str:
+        if self.llm_provider in {"gemini", "ollama"}:
+            return self.llm_provider
+        return "gemini" if self.gemini_api_key else "ollama"
+
+    @property
+    def generation_model(self) -> str:
+        return self.generation_model_override or DEFAULT_MODELS[self.provider]["generation"]
+
+    @property
+    def embedding_model(self) -> str:
+        return self.embedding_model_override or DEFAULT_MODELS[self.provider]["embedding"]
+
+    @property
+    def embedding_id(self) -> str:
+        """Identifies the vector space; repos indexed under a different one must be re-indexed."""
+        suffix = f"@{self.embedding_dimensions}" if self.provider == "gemini" else ""
+        return f"{self.provider}:{self.embedding_model}{suffix}"
 
     @property
     def chroma_dir(self) -> Path:

@@ -2,17 +2,51 @@
 
 Ask natural-language questions about any GitHub repository. The app clones the repo, splits it into functions, classes and sections, embeds them, builds a file dependency graph, and answers questions with a streamed reply that cites the files and line ranges it used.
 
-![stack](https://img.shields.io/badge/backend-FastAPI-009688) ![stack](https://img.shields.io/badge/frontend-React%20%2B%20Vite-646CFF) ![stack](https://img.shields.io/badge/LLM-Gemini-4285F4)
+![stack](https://img.shields.io/badge/backend-FastAPI-009688) ![stack](https://img.shields.io/badge/frontend-React%20%2B%20Vite-646CFF) ![stack](https://img.shields.io/badge/LLM-Ollama%20(local)%20or%20Gemini-4285F4)
 
 ## Features
 
+- **Runs fully locally** with [Ollama](https://ollama.com): no API key and no cost, and your code never leaves your machine. Gemini is supported as an optional cloud provider.
 - **Chat** with streaming answers, conversation memory, stop/clear, and sources linked to the exact lines on GitHub.
+- **Agentic RAG (Deep mode)**: an agent researches before answering. It searches the code, looks up symbols, reads line ranges, follows callers and callees, and lists modules, deciding each next step from what it found. Every step streams into the answer as a clickable trace. Fast mode (one GraphRAG pass) stays the default.
+- **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
 - **Multiple repos**: every indexed repo is listed and kept, with live indexing progress. Re-index or delete with one click.
 - **Robust indexing**: shallow clones in temp dirs that are always cleaned up, retries with backoff on rate limits, and a repo only counts as `ready` once fully embedded. Lock files, minified, vendored, binary and huge files are skipped.
 - **Safe input**: only `https://github.com/<owner>/<repo>` URLs are accepted, so `file://`, `ssh://` and local paths can't reach `git clone`.
+
+## Design
+
+The interface uses graphite neutrals, the Geist and Geist Mono typefaces (bundled, so it works offline) and a single amber accent. Amber marks only the main action, the current selection and cited code, like a highlighter on a printed listing. Citations such as `src/app/main.py:12-40` in an answer are clickable and open the cited lines next to the conversation. The app follows your system's light or dark setting.
+
+The visual pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed CC BY 4.0. Its spacing, color, type and motion guidelines shaped the tokens in `frontend/src/styles.css`.
+
+## How GraphRAG works here
+
+GraphRAG ([Edge et al., 2024](https://arxiv.org/abs/2404.16130)) builds a knowledge graph from the source material, groups it into communities and summarises each one, then answers from both the graph and the summaries. This app adapts it for code:
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Entities | Functions, classes and methods, from the Python AST and declaration patterns for other languages | `services/knowledge_graph.py` |
+| Relationships | `calls` (resolved within the class, the file, then imported files; ambiguous names are skipped), `contains`, and file `imports` | `services/knowledge_graph.py`, `services/graph.py` |
+| Communities | Louvain clustering over files, weighted by imports and cross-file calls; files with no links are grouped by folder | `services/knowledge_graph.py` |
+| Summaries | The LLM writes a title and summary per community while indexing; summaries are embedded | `services/community_summaries.py` |
+| Local search | Symbols named in the question and in the top hits, plus their callers and callees | `services/retrieval.py` |
+| Global search | The module summaries closest to the question, more of them for broad questions | `services/retrieval.py` |
+
+Extracting the graph needs no LLM calls, so it's fast even for large repos. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
+
+## Deep mode (Agentic RAG)
+
+Switch **Fast / Deep** under the question box. Deep mode runs a short research loop instead of a single retrieval pass:
+
+1. The model gets eight tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
+2. It calls tools, reads the results and decides what to look at next, up to `AGENT_MAX_STEPS` (6) calls.
+3. It answers from what it read, and everything it read becomes the answer's sources. If it runs out of steps, the answer is written from the gathered evidence. If it tries to answer without looking anything up, a search runs first so the answer is grounded.
+
+Gemini and Ollama models with tool support (such as `qwen2.5-coder` and `llama3.1`) use native tool calling. Models without it fall back automatically to a plain-text JSON protocol. Deep answers take several model calls, so expect them to be a few times slower than Fast, especially with local models. Use Deep for multi-step questions like "how does a request get from the route to the database?".
 
 ## Architecture
 
@@ -23,7 +57,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 └──────────────────────┘                                 │  clone → scan → chunk → graph │
                                                          │        → embed → ChromaDB     │
                                                          │  retrieve (vector + BM25)     │
-                                                         │        → Gemini (streamed)    │
+                                                         │   → Ollama / Gemini (stream)  │
                                                          └───────────────────────────────┘
 ```
 
@@ -40,11 +74,14 @@ backend/
       cloning.py          Shallow clone into a self-cleaning temp dir
       scanner.py          Finds indexable files and detects their language
       chunking.py         AST / boundary-aware chunking with line ranges
-      graph.py            Import resolution → dependency graph
-      llm.py              Embedder/Generator interfaces + Gemini implementation
+      graph.py            Import resolution → file dependency graph
+      knowledge_graph.py  GraphRAG: symbols, call graph, Louvain communities
+      community_summaries.py  LLM titles/summaries for communities
+      llm.py              Embedder/Generator interfaces + Ollama and Gemini providers
       vector_store.py     ChromaDB (cosine) persistence
       keyword_search.py   BM25 for code identifiers
-      retrieval.py        Hybrid retrieval + graph expansion
+      retrieval.py        Hybrid search + GraphRAG local and global search
+      agent.py            Agentic RAG: tools and the research loop (Deep mode)
       generation.py       Prompt building + streamed answers
       registry.py         Persistent repo list and indexing status
       indexer.py          Background indexing pipeline
@@ -60,11 +97,33 @@ frontend/
 
 ## Getting started
 
-Requirements: Python 3.11+, Node 20+, git, and a [Gemini API key](https://aistudio.google.com/apikey).
+Requirements: Python 3.11+, Node 20+ and git.
+
+### 1. Install the models (local, free)
+
+Install [Ollama](https://ollama.com/download), start it, and pull a chat model and an embedding model:
 
 ```bash
-make install                         # creates .venv and runs npm install
-cp backend/.env.example backend/.env # then set GEMINI_API_KEY
+ollama pull qwen2.5-coder:7b     # answers questions (~4.7 GB)
+ollama pull nomic-embed-text     # embeddings (~270 MB)
+# or simply: make models
+```
+
+| Your machine | Chat model to use (`GENERATION_MODEL`) |
+| --- | --- |
+| 8 GB RAM / no GPU | `qwen2.5-coder:3b` (or `qwen2.5-coder:1.5b`) |
+| 16 GB RAM or a GPU with 8 GB+ | `qwen2.5-coder:7b` *(default)* |
+| 32 GB+ RAM or a large GPU | `qwen2.5-coder:14b` |
+
+If you pick a different model, pull it and set it in `backend/.env`, e.g. `GENERATION_MODEL=qwen2.5-coder:3b`.
+
+> Prefer the cloud? Set `GEMINI_API_KEY` in `backend/.env` ([get a key](https://aistudio.google.com/apikey)) and the app uses Gemini automatically.
+
+### 2. Install and run the app
+
+```bash
+make install                          # creates .venv and runs npm install
+cp backend/.env.example backend/.env  # optional: only needed to change defaults
 ```
 
 Run the API and the UI in two terminals:
@@ -86,14 +145,17 @@ make build && make backend   # open http://localhost:8000
 make docker     # builds the image and serves the app on http://localhost:8000
 ```
 
+When the app runs in Docker and Ollama runs on your machine, set `OLLAMA_BASE_URL=http://host.docker.internal:11434` in `backend/.env` (on Linux also add `--add-host=host.docker.internal:host-gateway` to `docker run`).
+
 ## Usage
 
-1. Paste a repo URL in the sidebar (e.g. `https://github.com/pallets/flask`) and click **Index repository**.
+1. Type a repository in the sidebar, as `owner/repo` (e.g. `pallets/flask`) or a full GitHub URL, and click **Index**.
 2. When it shows **Ready**, ask questions such as:
    - *"What does this project do, and how is it structured?"*
    - *"Where is authentication handled?"*
    - *"How does routing work?"*
-3. Open **Dependency graph** to see how files connect. Double-click a node to view its chunks.
+3. Click any `file.py:12-40` citation in an answer to see those lines highlighted in the code.
+4. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
 
 ## Configuration
 
@@ -101,30 +163,46 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | *(required)* | Gemini API key |
+| `LLM_PROVIDER` | `auto` | `ollama`, `gemini`, or `auto` (Gemini if a key is set, else Ollama) |
+| `GENERATION_MODEL` | `qwen2.5-coder:7b` / `gemini-2.5-flash` | Answer model |
+| `EMBEDDING_MODEL` | `nomic-embed-text` / `gemini-embedding-001` | Embedding model |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running |
+| `OLLAMA_NUM_CTX` | `8192` | Context window for answers (lower it if you run out of memory) |
+| `OLLAMA_TIMEOUT` | `600` | Seconds to wait for a local answer |
+| `GEMINI_API_KEY` | — | Use Gemini instead of local models |
+| `EMBEDDING_DIMENSIONS` | `768` | Gemini embedding size |
 | `GITHUB_TOKEN` | — | Clone private repositories |
-| `GENERATION_MODEL` | `gemini-2.5-flash` | Answer model |
-| `EMBEDDING_MODEL` | `gemini-embedding-001` | Embedding model |
-| `EMBEDDING_DIMENSIONS` | `768` | Embedding size (smaller = less storage) |
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
 | `TOP_K` | `8` | Chunks passed to the model per question |
 | `MAX_FILE_BYTES` | `200000` | Skip files larger than this |
+| `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
+| `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
+| `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
+| `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
 
-Changing the embedding model or dimensions requires re-indexing your repos.
+Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.
+
+### Troubleshooting
+
+The sidebar footer shows the active provider and model, with a green or red dot. If something is wrong, a banner tells you exactly what, for example:
+
+- *Cannot reach Ollama*: start the Ollama app, or run `ollama serve`.
+- *These models are missing. Run: ollama pull …*: run the command shown, then click **Check again**.
+- Indexing is slow on CPU: large repos take a while to embed locally. Try a smaller repo first, or use a GPU.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Server status and whether an API key is configured |
+| `GET` | `/api/health` | Active provider and models, and whether they're available (with a fix-it message if not) |
 | `GET` | `/api/repos` | List indexed repositories |
 | `POST` | `/api/repos` | `{url, force}`: start indexing (returns immediately) |
 | `GET` | `/api/repos/{id}` | Status and progress |
 | `DELETE` | `/api/repos/{id}` | Delete an index |
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
-| `GET` | `/api/repos/{id}/graph` | Dependency graph |
-| `POST` | `/api/repos/{id}/chat` | `{question, history}`: NDJSON stream of `sources`, `token`, then `done` or `error` events |
+| `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
+| `POST` | `/api/repos/{id}/chat` | `{question, history, mode}` (`mode` is `fast` or `deep`; deep also streams a `step` event per tool call): NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
 
 ## Development
 
@@ -133,7 +211,7 @@ make test   # pytest + vitest
 make lint   # ruff + tsc
 ```
 
-The backend tests use fake embedding/LLM providers and a local fixture repo, so they need no network or API key. CI runs both suites on every push.
+The backend tests use fake providers (including an in-process fake Ollama server) and a local fixture repo, so they need no network, models or API key. CI runs both suites on every push.
 
 ## License
 
