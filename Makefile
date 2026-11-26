@@ -1,4 +1,4 @@
-.PHONY: install models backend frontend test lint build docker
+.PHONY: install models backend frontend test lint build docker eval eval-retrieval
 
 install:          ## Install backend (into .venv) and frontend dependencies
 	python3 -m venv .venv
@@ -25,6 +25,12 @@ lint:             ## Lint and type-check
 
 build:            ## Build the frontend so the API serves it at :8000
 	cd frontend && npm run build
+
+eval:             ## Benchmark retrieval and answers with the configured models (see backend/evaluation)
+	cd backend && ../.venv/bin/python -m evaluation
+
+eval-retrieval:   ## Benchmark retrieval only, with a local embedding model (no Ollama or API key)
+	cd backend && ../.venv/bin/python -m evaluation --retrieval-only --embedder minilm
 
 docker:           ## Build and run the all-in-one container
 	docker build -t codebase-intelligence .

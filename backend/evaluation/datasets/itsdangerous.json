@@ -1,0 +1,114 @@
+{
+  "name": "itsdangerous",
+  "repo": "pallets/itsdangerous",
+  "revision": "2.2.0",
+  "language": "python",
+  "description": "Small Python library for signing data (about 1,200 lines in src/).",
+  "questions": [
+    {
+      "id": "its-01", "category": "locate",
+      "question": "Where is the signature for a value computed?",
+      "expected_files": ["src/itsdangerous/signer.py"],
+      "reference": "Signer.get_signature in signer.py converts the value to bytes, derives the key with derive_key(), asks the signing algorithm (HMACAlgorithm by default, which uses hmac.new with the digest method) for the signature, and base64-encodes it.",
+      "must_mention": ["get_signature", "derive_key"]
+    },
+    {
+      "id": "its-02", "category": "explain",
+      "question": "Which key derivation methods does Signer support, and which one is the default?",
+      "expected_files": ["src/itsdangerous/signer.py"],
+      "reference": "derive_key supports 'concat', 'django-concat', 'hmac' and 'none'. The default (default_key_derivation) is 'django-concat'. Any other value raises TypeError.",
+      "must_mention": ["django-concat", "hmac", "concat"]
+    },
+    {
+      "id": "its-03", "category": "explain",
+      "question": "Which hash function does the signer use by default?",
+      "expected_files": ["src/itsdangerous/signer.py"],
+      "reference": "SHA-1: Signer.default_digest_method is _lazy_sha1, which wraps hashlib.sha1. It is used inside HMAC, so SHA-1's collision weakness does not apply in the same way.",
+      "must_mention": ["sha1"]
+    },
+    {
+      "id": "its-04", "category": "trace",
+      "question": "What happens when Signer.unsign is given a value that has no separator in it?",
+      "expected_files": ["src/itsdangerous/signer.py", "src/itsdangerous/exc.py"],
+      "reference": "unsign converts the value to bytes and, if self.sep is not in it, raises BadSignature with a message saying the separator was not found. Otherwise it splits on the last separator and verifies the signature.",
+      "must_mention": ["BadSignature"]
+    },
+    {
+      "id": "its-05", "category": "explain",
+      "question": "How does Signer support rotating secret keys?",
+      "expected_files": ["src/itsdangerous/signer.py"],
+      "reference": "Signer accepts a list of secret keys (secret_keys). Signing always uses the newest key, the last one in the list. verify_signature tries every key from newest to oldest (reversed(self.secret_keys)), so values signed with older keys still verify.",
+      "must_mention": ["secret_keys", "reversed"]
+    },
+    {
+      "id": "its-06", "category": "trace",
+      "question": "How does TimestampSigner decide that a signature has expired?",
+      "expected_files": ["src/itsdangerous/timed.py", "src/itsdangerous/exc.py"],
+      "reference": "TimestampSigner.unsign verifies the signature, splits off the timestamp, then if max_age is given computes age = get_timestamp() - timestamp. If age > max_age (or age < 0) it raises SignatureExpired, which carries the payload and date_signed.",
+      "must_mention": ["max_age", "SignatureExpired"]
+    },
+    {
+      "id": "its-07", "category": "locate",
+      "question": "Where is the timestamp added to a signed value?",
+      "expected_files": ["src/itsdangerous/timed.py"],
+      "reference": "TimestampSigner.sign gets the current time with get_timestamp(), encodes it with int_to_bytes and base64_encode, appends it to the value after the separator, then signs value+separator+timestamp.",
+      "must_mention": ["TimestampSigner", "int_to_bytes"]
+    },
+    {
+      "id": "its-08", "category": "explain",
+      "question": "How are integer timestamps converted to bytes and back?",
+      "expected_files": ["src/itsdangerous/encoding.py"],
+      "reference": "encoding.py packs the integer as a big-endian unsigned 64-bit value with struct ('>Q') and strips leading zero bytes in int_to_bytes; bytes_to_int left-pads to 8 bytes and unpacks.",
+      "must_mention": ["struct", "bytes_to_int"]
+    },
+    {
+      "id": "its-09", "category": "explain",
+      "question": "How does the URL-safe serializer keep payloads short?",
+      "expected_files": ["src/itsdangerous/url_safe.py"],
+      "reference": "URLSafeSerializerMixin.dump_payload zlib-compresses the JSON and keeps the compressed form only when it is smaller, marking it with a leading '.', then base64-encodes it. load_payload reverses this, raising BadPayload on decode or decompress errors.",
+      "must_mention": ["zlib", "compress"]
+    },
+    {
+      "id": "its-10", "category": "trace",
+      "question": "What does Serializer.loads do if the first signer cannot verify the value?",
+      "expected_files": ["src/itsdangerous/serializer.py"],
+      "reference": "loads iterates over iter_unsigners(): the configured signer first, then each fallback signer (from fallback_signers, once per secret key). It returns the payload from the first signer whose unsign succeeds; if all fail it re-raises the last BadSignature.",
+      "must_mention": ["iter_unsigners", "fallback"]
+    },
+    {
+      "id": "its-11", "category": "explain",
+      "question": "Which exception is raised when a payload cannot be deserialized, and what extra information does it carry?",
+      "expected_files": ["src/itsdangerous/serializer.py", "src/itsdangerous/exc.py"],
+      "reference": "Serializer.load_payload wraps any error from the underlying serializer in BadPayload, which stores the original exception in its original_error attribute.",
+      "must_mention": ["BadPayload", "original_error"]
+    },
+    {
+      "id": "its-12", "category": "architecture",
+      "question": "What are the main parts of this library and how do they fit together?",
+      "expected_files": ["src/itsdangerous/signer.py", "src/itsdangerous/serializer.py", "src/itsdangerous/timed.py", "src/itsdangerous/url_safe.py"],
+      "reference": "Signer (signer.py) signs and verifies bytes using a SigningAlgorithm such as HMAC. TimestampSigner (timed.py) adds a timestamp so signatures can expire. Serializer (serializer.py) serializes objects (JSON by default) and signs them with a Signer; TimedSerializer uses TimestampSigner. URLSafeSerializer and URLSafeTimedSerializer (url_safe.py) add compression and URL-safe base64. encoding.py and exc.py hold helpers and exceptions.",
+      "must_mention": ["Signer", "Serializer", "TimestampSigner"]
+    },
+    {
+      "id": "its-13", "category": "locate",
+      "question": "Where is base64 encoding implemented, and why does it strip padding?",
+      "expected_files": ["src/itsdangerous/encoding.py"],
+      "reference": "encoding.base64_encode uses base64.urlsafe_b64encode and strips trailing '=' so the result is safe to use in URLs; base64_decode adds the padding back before decoding and raises BadData on invalid input.",
+      "must_mention": ["urlsafe", "padding"]
+    },
+    {
+      "id": "its-14", "category": "explain",
+      "question": "Which exceptions derive from BadSignature?",
+      "expected_files": ["src/itsdangerous/exc.py"],
+      "reference": "BadTimeSignature and BadHeader subclass BadSignature, and SignatureExpired subclasses BadTimeSignature. BadSignature itself subclasses BadData.",
+      "must_mention": ["BadTimeSignature", "SignatureExpired", "BadHeader"]
+    },
+    {
+      "id": "its-15", "category": "trace",
+      "question": "Walk through what Serializer.dumps does to produce its output.",
+      "expected_files": ["src/itsdangerous/serializer.py"],
+      "reference": "dumps calls dump_payload (serializer.dumps converted to bytes), creates a signer with make_signer(salt), signs the payload, and decodes the result to str when the internal serializer is a text serializer.",
+      "must_mention": ["dump_payload", "make_signer"]
+    }
+  ]
+}
