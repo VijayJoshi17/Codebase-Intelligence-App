@@ -39,6 +39,12 @@ def build_prompt(question: str, retrieval: Retrieval, graph: Graph, standalone: 
             "## Modules of this repository (community summaries from the code graph)\n" + "\n".join(modules)
         )
 
+    if retrieval.repo_map:
+        sections.append(
+            "## Repository map (the most central files and their key symbols, most important first)\n"
+            + retrieval.repo_map
+        )
+
     if retrieval.relations:
         sections.append("## Code graph: calls between the symbols above\n" + "\n".join(retrieval.relations))
 

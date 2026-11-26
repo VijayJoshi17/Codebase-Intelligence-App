@@ -21,6 +21,8 @@ from app.services.graph import GraphStore, related_files
 from app.services.keyword_search import BM25Index
 from app.services.knowledge_graph import Community, KnowledgeGraph, KnowledgeGraphStore, Symbol, cosine
 from app.services.llm import Embedder
+from app.services.paths import is_secondary_path, is_type_path, path_weight  # noqa: F401 - re-exported
+from app.services.repo_map import central_files, ensure_ranked, key_symbol, render_repo_map
 from app.services.reranker import get_reranker, rerank_text, weight_bonus
 from app.services.vector_store import StoredChunk, VectorStore
 
@@ -36,43 +38,6 @@ _BROAD_RE = re.compile(
 )
 _IDENT_RE = re.compile(r"[A-Za-z_][\w.]*[\w]")
 
-# Tests and docs repeat the vocabulary of the code they describe, so they tend to crowd out the
-# source that actually answers a question. They are down-weighted unless the question asks for them.
-_SECONDARY_PATH_RE = re.compile(
-    r"(^|/)(tests?|__tests__|spec|specs|test-d|docs?|examples?)/|(^|/)test_[^/]*$|[._-](test|spec)\.\w+$|\.(md|rst|txt)$",
-    re.I,
-)
-_WANTS_SECONDARY_RE = re.compile(
-    r"\b(tests?|testing|spec|specs|docs?|documentation|readme|examples?|changelog)\b", re.I
-)
-
-# Type definitions repeat the names and doc comments of the options they declare, so for "how does X
-# work" questions they outrank the code that implements X.
-_TYPE_PATH_RE = re.compile(r"(^|/)(types?|typings|@types|interfaces)/|\.d\.[cm]?ts$|\.pyi$|(^|/)types\.\w+$", re.I)
-_WANTS_TYPES_RE = re.compile(
-    r"\b(types?|typed|typing|typescript types|interfaces?|signatures?|declared|declarations?)\b", re.I
-)
-
-
-def is_secondary_path(path: str) -> bool:
-    """Tests, documentation and examples, as opposed to the source code itself."""
-    return bool(_SECONDARY_PATH_RE.search(path))
-
-
-def is_type_path(path: str) -> bool:
-    """Type-definition files: ``types/`` folders, ``*.d.ts`` and ``*.pyi`` stubs, ``types.ts``."""
-    return bool(_TYPE_PATH_RE.search(path))
-
-
-def path_weight(path: str, question: str, secondary: float, types: float) -> float:
-    """Score multiplier for a chunk's file, given what the question asks about."""
-    weight = 1.0
-    if secondary != 1.0 and is_secondary_path(path) and not _WANTS_SECONDARY_RE.search(question):
-        weight *= secondary
-    if types != 1.0 and is_type_path(path) and not _WANTS_TYPES_RE.search(question):
-        weight *= types
-    return weight
-
 
 @dataclass(frozen=True)
 class RetrievedChunk:
@@ -87,6 +52,7 @@ class Retrieval:
     chunks: list[RetrievedChunk] = field(default_factory=list)
     communities: list[Community] = field(default_factory=list)
     relations: list[str] = field(default_factory=list)  # "a calls b" lines between retrieved symbols
+    repo_map: str | None = None  # outline of the most central files, for broad questions
 
 
 def is_broad_question(question: str) -> bool:
@@ -169,6 +135,8 @@ class Retriever:
         result = Retrieval(chunks=list(hits))
         if kg:
             result.chunks.extend(self._local_graph(question, kg, hits, by_id))
+            if is_broad_question(question):
+                self._add_repo_map(repo_id, kg, by_id, result)
             result.communities = self._global_graph(question, kg, query_embedding, result.chunks)
             result.relations = self.relations(kg, result.chunks)
         result.chunks.extend(self._related(repo_id, query_embedding, result.chunks))
@@ -239,6 +207,35 @@ class Retriever:
         # Keep the down-weighting of tests, docs and type files as a logit offset.
         adjusted = {cid: s + weight_bonus(weights.get(cid, 1.0)) for cid, s in zip(pool, scores, strict=True)}
         return sorted(pool, key=adjusted.get, reverse=True) + ranked[len(pool) :]
+
+    # -- repo map (broad questions) ---------------------------------------
+    def _add_repo_map(self, repo_id: str, kg: KnowledgeGraph, by_id: dict, result: Retrieval) -> None:
+        """Broad questions: put the most central files' key code near the top, and attach the map.
+
+        Similarity search answers "how is this organised?" poorly (no code looks like that
+        question), so the files the repo map ranks most central are added after the top hits.
+        """
+        limit = self.settings.repo_map_chunks
+        ensure_ranked(kg, self.graphs.load(repo_id))
+        if self.settings.repo_map_files > 0:
+            result.repo_map = render_repo_map(kg, max_files=self.settings.repo_map_files) or None
+        if limit <= 0:
+            return
+        have_files = {r.chunk.path for r in result.chunks}
+        chunks_of: dict[str, list[StoredChunk]] = {}
+        for chunk in by_id.values():
+            chunks_of.setdefault(chunk.path, []).append(chunk)
+        central: list[RetrievedChunk] = []
+        for path in central_files(kg, limit * 2):
+            if path in have_files or path not in chunks_of:
+                continue
+            sym = key_symbol(kg, path)
+            chunk = by_id.get(sym.chunk_id or "") if sym else None
+            chunk = chunk or min(chunks_of[path], key=lambda c: c.start_line)
+            central.append(RetrievedChunk(chunk, "graph", None, f"{path} is one of the most central files"))
+            if len(central) >= limit:
+                break
+        result.chunks[3:3] = central  # right after the best search hits
 
     # -- 2. local graph search -------------------------------------------
     def _local_graph(self, question, kg, hits, by_id) -> list[RetrievedChunk]:

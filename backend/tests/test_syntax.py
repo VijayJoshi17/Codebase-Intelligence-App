@@ -166,3 +166,10 @@ def test_helpers_inside_test_callbacks_are_not_definitions():
     chunks = chunk_file(SourceFile("test/retry.ts", source, "typescript"))
     test_chunk = next(c for c in chunks if "test('retries'" in c.text)
     assert "function local()" in test_chunk.text  # the whole test stays together
+
+
+def test_private_js_members_keep_their_signature():
+    _needs("typescript")
+    source = "class Ky {\n  // budget left\n  #remaining(): number {\n    return 1;\n  }\n}\n"
+    found = _flat(outline("Ky.ts", "typescript", source))
+    assert found["Ky.#remaining"].signature == "#remaining(): number"

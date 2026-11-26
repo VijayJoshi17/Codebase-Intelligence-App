@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpLeft, Boxes, Braces, ChevronRight, FileText, FolderTree, Search, type LucideIcon } from "lucide-react";
+import { ArrowDownRight, ArrowUpLeft, Boxes, Map as MapIcon, Braces, ChevronRight, FileText, FolderTree, Search, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { Citation } from "../lib/highlight";
 import type { AgentStep } from "../lib/types";
@@ -11,6 +11,7 @@ const ICONS: Record<string, LucideIcon> = {
   read_code: FileText,
   get_callees: ArrowDownRight,
   get_callers: ArrowUpLeft,
+  repo_map: MapIcon,
   list_modules: Boxes,
   list_files: FolderTree,
 };
