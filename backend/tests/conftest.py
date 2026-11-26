@@ -46,6 +46,9 @@ class FakeGenerator:
         self.calls = []
 
     def stream(self, system, history, prompt):
+        if system.startswith("You grade answers"):
+            yield '{"score": 2, "reason": "Matches the reference."}'
+            return
         if system.startswith("You describe one part of a codebase"):
             self.summary_prompts = getattr(self, "summary_prompts", []) + [prompt]
             yield "Title: Authentication helpers\n"
@@ -106,7 +109,7 @@ def fake_clone(sample_repo: Path, tmp_path: Path):
     calls = []
 
     @contextmanager
-    def clone(ref, token=None):
+    def clone(ref, token=None, revision=None):
         calls.append(ref)
         target = tmp_path / f"clone-{len(calls)}"
         shutil.copytree(sample_repo, target)

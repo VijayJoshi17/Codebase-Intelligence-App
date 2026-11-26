@@ -177,3 +177,69 @@ def test_overload_stubs_do_not_hide_the_implementation():
     unsign = kg.find("Signer.unsign")[0]
     assert (unsign.start_line, unsign.end_line) == (11, 13)
     assert [kg.symbols[c].qualname for c in kg.callees(unsign.id)] == ["Signer.verify"]
+
+
+@pytest.mark.parametrize(
+    "path,secondary",
+    [
+        ("test/retry.ts", True),
+        ("tests/test_signer.py", True),
+        ("pkg/test_utils.py", True),
+        ("src/button.spec.tsx", True),
+        ("README.md", True),
+        ("docs/conf.py", True),
+        ("src/itsdangerous/signer.py", False),
+        ("src/contest.py", False),
+        ("source/core/Ky.ts", False),
+    ],
+)
+def test_secondary_paths(path, secondary):
+    from app.services.retrieval import is_secondary_path
+
+    assert is_secondary_path(path) is secondary
+
+
+def test_tests_and_docs_are_down_weighted_unless_asked_for(settings, tmp_path):
+    import shutil
+    from contextlib import contextmanager
+    from dataclasses import replace
+
+    from app.services.cloning import ClonedRepo
+    from app.services.container import build_services
+    from app.services.repo_url import parse_repo_url
+    from tests.conftest import FakeEmbedder, FakeGenerator, write_repo
+
+    root = write_repo(
+        tmp_path / "parse-repo",
+        {
+            "lib/parse.py": "def parse_config(text):\n    pairs = (line.split('=', 1) for line in text.splitlines() if line)\n    return dict(pairs)\n",
+            # Like real test suites, this repeats the question's vocabulary far more than the source does.
+            "tests/test_parse.py": (
+                "from lib.parse import parse_config\n\n\n"
+                "def test_parse_config_is_implemented():\n"
+                "    # parse_config is implemented in lib/parse.py; check how parse_config handles input\n"
+                "    assert parse_config('a=1') == {'a': '1'}\n"
+                "    assert parse_config('a=1\\nb=2') == {'a': '1', 'b': '2'}\n"
+                "    assert parse_config('') == {}\n"
+            ),
+        },
+    )
+
+    @contextmanager
+    def clone(ref, token=None, revision=None):
+        target = tmp_path / "parse-clone"
+        shutil.copytree(root, target, dirs_exist_ok=True)
+        yield ClonedRepo(path=target, commit="c1", branch="main")
+
+    services = build_services(
+        replace(settings, secondary_file_weight=0.5), embedder=FakeEmbedder(), generator=FakeGenerator(), clone=clone
+    )
+    repo_id = parse_repo_url("acme/parse").repo_id
+    try:
+        services.indexer.submit("acme/parse", wait=True)
+        source_first = services.retriever.search(repo_id, "How is parse_config implemented?", 2)
+        tests_first = services.retriever.search(repo_id, "Which tests cover parse_config?", 2)
+    finally:
+        services.indexer.shutdown()
+    assert source_first[0].chunk.path == "lib/parse.py"
+    assert tests_first[0].chunk.path == "tests/test_parse.py"

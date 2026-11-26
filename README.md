@@ -178,6 +178,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
 | `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
+| `SECONDARY_FILE_WEIGHT` | `0.5` | Down-weights tests, docs and examples unless the question is about them (`1.0` = off) |
 | `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
 
 Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.
@@ -203,6 +204,17 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
 | `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
 | `POST` | `/api/repos/{id}/chat` | `{question, history, mode}` (`mode` is `fast` or `deep`; deep also streams a `step` event per tool call): NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
+
+## Benchmark
+
+`backend/evaluation/` measures retrieval and answer quality on pinned open-source repositories (30 questions so far, Python and TypeScript). It compares embeddings only, hybrid search, GraphRAG, Fast mode and Deep mode. See [backend/evaluation/README.md](backend/evaluation/README.md).
+
+```bash
+make eval-retrieval   # retrieval only, no LLM needed
+make eval             # retrieval + answers + LLM judge, with your configured models
+```
+
+Current retrieval results (local MiniLM embeddings): file recall 64% with embeddings only, 84% with hybrid search + GraphRAG.
 
 ## Development
 

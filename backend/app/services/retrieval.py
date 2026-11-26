@@ -32,6 +32,21 @@ _BROAD_RE = re.compile(
 )
 _IDENT_RE = re.compile(r"[A-Za-z_][\w.]*[\w]")
 
+# Tests and docs repeat the vocabulary of the code they describe, so they tend to crowd out the
+# source that actually answers a question. They are down-weighted unless the question asks for them.
+_SECONDARY_PATH_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs|test-d|docs?|examples?)/|(^|/)test_[^/]*$|[._-](test|spec)\.\w+$|\.(md|rst|txt)$",
+    re.I,
+)
+_WANTS_SECONDARY_RE = re.compile(
+    r"\b(tests?|testing|spec|specs|docs?|documentation|readme|examples?|changelog)\b", re.I
+)
+
+
+def is_secondary_path(path: str) -> bool:
+    """Tests, documentation and examples, as opposed to the source code itself."""
+    return bool(_SECONDARY_PATH_RE.search(path))
+
 
 @dataclass(frozen=True)
 class RetrievedChunk:
@@ -156,6 +171,13 @@ class Retriever:
         similarity = {chunk.id: sim for chunk, sim in semantic}
         keyword_ids = {chunk_id for chunk_id, _ in keyword}
         chunks_by_id = {**by_id, **{chunk.id: chunk for chunk, _ in semantic}}
+
+        prior = self.settings.secondary_file_weight
+        if prior != 1.0 and not _WANTS_SECONDARY_RE.search(question):
+            for chunk_id in fused:
+                chunk = chunks_by_id.get(chunk_id)
+                if chunk and is_secondary_path(chunk.path):
+                    fused[chunk_id] *= prior
 
         results = []
         for chunk_id in sorted(fused, key=fused.get, reverse=True)[: limit or self.settings.top_k]:

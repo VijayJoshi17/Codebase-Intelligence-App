@@ -1,0 +1,114 @@
+{
+  "name": "ky",
+  "repo": "sindresorhus/ky",
+  "revision": "v2.2.0",
+  "language": "typescript",
+  "description": "TypeScript HTTP client built on fetch (about 4,900 lines in source/).",
+  "questions": [
+    {
+      "id": "ky-01", "category": "locate",
+      "question": "Where are the default retry settings defined, and what are they?",
+      "expected_files": ["source/utils/normalize.ts"],
+      "reference": "defaultRetryOptions in utils/normalize.ts: limit 2; methods get, put, head, delete, options, trace, query; status codes 408, 413, 429, 500, 502, 503, 504; afterStatusCodes 413, 429, 503; exponential delay 0.3 * 2^(attempt-1) seconds; no jitter; retryOnTimeout false; maxRetryAfter and backoffLimit unlimited.",
+      "must_mention": ["408", "429", "limit"]
+    },
+    {
+      "id": "ky-02", "category": "explain",
+      "question": "How is the delay before a retry calculated, including jitter and backoffLimit?",
+      "expected_files": ["source/core/Ky.ts", "source/utils/normalize.ts"],
+      "reference": "Ky's #calculateDelay calls retry.delay(attemptCount) (exponential by default). With jitter true it uses a random value between 0 and that delay; a jitter function can transform it (invalid results fall back to the original). The result is capped with Math.min(retry.backoffLimit, delay).",
+      "must_mention": ["jitter", "backoffLimit"]
+    },
+    {
+      "id": "ky-03", "category": "trace",
+      "question": "How does ky honour a Retry-After header?",
+      "expected_files": ["source/core/Ky.ts", "source/core/retry-timing.ts"],
+      "reference": "For HTTP errors whose status is in afterStatusCodes, #calculateRetryDelay reads the timing header with getRetryTimingHeader (Retry-After first, then RateLimit-Reset and X-RateLimit variants) and converts it with calculateRetryTimingDelay. The server-provided delay is used without jitter and capped by maxRetryAfter; a malformed header falls back to the normal backoff.",
+      "must_mention": ["Retry-After", "maxRetryAfter"]
+    },
+    {
+      "id": "ky-04", "category": "locate",
+      "question": "Where is the request timeout implemented, and what is the default?",
+      "expected_files": ["source/utils/timeout.ts", "source/core/Ky.ts"],
+      "reference": "utils/timeout.ts races fetch against a setTimeout that aborts the AbortController and rejects with TimeoutError; a late response's body is cancelled. The default timeout is 10,000 ms (withAttemptDefaults in core/Ky.ts).",
+      "must_mention": ["TimeoutError", "10"]
+    },
+    {
+      "id": "ky-05", "category": "explain",
+      "question": "When does ky throw an HTTPError, and what does the error contain?",
+      "expected_files": ["source/errors/HTTPError.ts"],
+      "reference": "For non-2xx responses when throwHttpErrors is enabled. HTTPError has response, request, options and data (the pre-parsed response body: JSON for JSON content types, otherwise text), and a message with the status, method and URL.",
+      "must_mention": ["throwHttpErrors", "data"]
+    },
+    {
+      "id": "ky-06", "category": "trace",
+      "question": "How does ky.extend combine new options with the parent instance's defaults?",
+      "expected_files": ["source/index.ts", "source/utils/merge.ts"],
+      "reference": "createInstance in index.ts defines extend: if given a function it is called with a deep copy (cloneDeep) of the parent defaults; the result is merged with validateAndMerge(defaults, newDefaults) and a new instance is created from it. validateAndMerge uses deepMerge in utils/merge.ts.",
+      "must_mention": ["validateAndMerge", "createInstance"]
+    },
+    {
+      "id": "ky-07", "category": "locate",
+      "question": "Where are the shortcut methods like ky.get and ky.post created?",
+      "expected_files": ["source/index.ts"],
+      "reference": "In createInstance (source/index.ts), which loops over requestMethods and defines ky[method] to call createRequest with the method merged into the options.",
+      "must_mention": ["createInstance", "requestMethods"]
+    },
+    {
+      "id": "ky-08", "category": "explain",
+      "question": "How are headers from two sources merged?",
+      "expected_files": ["source/utils/merge.ts"],
+      "reference": "mergeHeaders in utils/merge.ts copies the first source into a Headers object, then for each header of the second source sets it, or deletes it when the value is undefined (a deletion marker).",
+      "must_mention": ["mergeHeaders", "undefined"]
+    },
+    {
+      "id": "ky-09", "category": "explain",
+      "question": "How does download progress reporting work?",
+      "expected_files": ["source/utils/body.ts"],
+      "reference": "streamResponse in utils/body.ts wraps the response body stream with withProgress, which counts transferred bytes against the total size and calls the onDownloadProgress callback as chunks arrive.",
+      "must_mention": ["onDownloadProgress", "streamResponse"]
+    },
+    {
+      "id": "ky-10", "category": "explain",
+      "question": "Which hooks does ky support?",
+      "expected_files": ["source/types/hooks.ts"],
+      "reference": "init, beforeRequest, beforeRetry, beforeError and afterResponse (defined in types/hooks.ts and run by core/Ky.ts).",
+      "must_mention": ["beforeRequest", "beforeRetry", "afterResponse", "beforeError"]
+    },
+    {
+      "id": "ky-11", "category": "trace",
+      "question": "How can an afterResponse hook force a request to be retried?",
+      "expected_files": ["source/core/Ky.ts", "source/errors/ForceRetryError.ts"],
+      "reference": "The hook returns ky.retry() (a RetryMarker), which Ky turns into a ForceRetryError. #calculateRetryDelay recognises it and retries while skipping the method and shouldRetry checks, optionally with a custom delay or request.",
+      "must_mention": ["ForceRetryError", "ky.retry"]
+    },
+    {
+      "id": "ky-12", "category": "explain",
+      "question": "Are timeouts retried by default?",
+      "expected_files": ["source/utils/normalize.ts", "source/core/Ky.ts"],
+      "reference": "No. retryOnTimeout defaults to false, and #calculateRetryDelay rethrows TimeoutError unless retryOnTimeout is true or a shouldRetry callback returns true.",
+      "must_mention": ["retryOnTimeout"]
+    },
+    {
+      "id": "ky-13", "category": "locate",
+      "question": "Where does ky decide whether a response's content type is JSON?",
+      "expected_files": ["source/core/Ky.ts"],
+      "reference": "isJsonContentType in core/Ky.ts parses the MIME type before ';' and accepts application/json and JSON suffix types such as +json.",
+      "must_mention": ["isJsonContentType"]
+    },
+    {
+      "id": "ky-14", "category": "architecture",
+      "question": "How is the ky source code organised?",
+      "expected_files": ["source/index.ts", "source/core/Ky.ts", "source/utils/merge.ts"],
+      "reference": "source/index.ts creates instances and exports the public API; core/Ky.ts implements the request lifecycle (hooks, retries, timeouts, response handling); core/constants.ts and core/retry-timing.ts hold constants and retry header parsing; utils/ has helpers (merge, normalize, timeout, body); errors/ has the error classes; types/ has the TypeScript types.",
+      "must_mention": ["index.ts", "Ky.ts", "utils"]
+    },
+    {
+      "id": "ky-15", "category": "explain",
+      "question": "How does ky limit the size of a response?",
+      "expected_files": ["source/utils/body.ts", "source/errors/ResponseSizeError.ts"],
+      "reference": "With the maxResponseSize option: limitResponseSize in utils/body.ts wraps the body stream, counts transferred bytes and fails with ResponseSizeError once the limit is exceeded.",
+      "must_mention": ["maxResponseSize", "ResponseSizeError"]
+    }
+  ]
+}

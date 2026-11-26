@@ -19,6 +19,13 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
 def _list(name: str, default: list[str]) -> list[str]:
     raw = os.environ.get(name)
     if not raw:
@@ -67,6 +74,8 @@ class Settings:
     top_k: int = field(default_factory=lambda: _int("TOP_K", 8))
     candidate_pool: int = field(default_factory=lambda: _int("CANDIDATE_POOL", 25))
     max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
+    # Score multiplier for tests, docs and examples when the question isn't about them (1.0 = off).
+    secondary_file_weight: float = field(default_factory=lambda: _float("SECONDARY_FILE_WEIGHT", 0.5))
 
     # --- GraphRAG ---
     # Local search: chunks of symbols named in the question and their callers/callees.

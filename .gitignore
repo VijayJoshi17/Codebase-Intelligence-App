@@ -13,6 +13,9 @@ __pycache__/
 # Local data (vector store, graphs, registry)
 data/
 backend/data/
+backend/evaluation/.data/
+# Benchmark runs (named baseline reports are committed)
+backend/evaluation/reports/2*
 .chromadb/
 
 # Frontend

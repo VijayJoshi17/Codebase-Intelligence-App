@@ -45,8 +45,11 @@ def _authenticated_url(ref: RepoRef, token: str | None) -> str:
 
 
 @contextmanager
-def cloned_repo(ref: RepoRef, token: str | None = None) -> Iterator[ClonedRepo]:
-    """Clone ``ref`` (depth 1) into a temp dir, yield it, then delete the directory."""
+def cloned_repo(ref: RepoRef, token: str | None = None, revision: str | None = None) -> Iterator[ClonedRepo]:
+    """Clone ``ref`` (depth 1) into a temp dir, yield it, then delete the directory.
+
+    ``revision`` optionally selects a branch or tag instead of the default branch.
+    """
     tmp_dir = Path(tempfile.mkdtemp(prefix="codeintel-"))
     try:
         try:
@@ -55,6 +58,7 @@ def cloned_repo(ref: RepoRef, token: str | None = None) -> Iterator[ClonedRepo]:
                 tmp_dir,
                 depth=1,
                 single_branch=True,
+                **({"branch": revision} if revision else {}),
                 env={"GIT_TERMINAL_PROMPT": "0"},
             )
         except GitCommandError as exc:
