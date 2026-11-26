@@ -76,6 +76,8 @@ class Settings:
     max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
     # Score multiplier for tests, docs and examples when the question isn't about them (1.0 = off).
     secondary_file_weight: float = field(default_factory=lambda: _float("SECONDARY_FILE_WEIGHT", 0.5))
+    # Score multiplier for type-definition files (types/, *.d.ts, *.pyi) unless the question is about types.
+    type_file_weight: float = field(default_factory=lambda: _float("TYPE_FILE_WEIGHT", 0.5))
 
     # --- GraphRAG ---
     # Local search: chunks of symbols named in the question and their callers/callees.

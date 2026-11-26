@@ -213,6 +213,35 @@ def test_secondary_paths(path, secondary):
     assert is_secondary_path(path) is secondary
 
 
+@pytest.mark.parametrize(
+    "path,is_types",
+    [
+        ("source/types/retry.ts", True),
+        ("src/typings/index.d.ts", True),
+        ("lib/api.d.ts", True),
+        ("pkg/client.pyi", True),
+        ("src/types.ts", True),
+        ("source/core/Ky.ts", False),
+        ("src/prototypes.py", False),
+        ("source/utils/normalize.ts", False),
+    ],
+)
+def test_type_paths(path, is_types):
+    from app.services.retrieval import is_type_path
+
+    assert is_type_path(path) is is_types
+
+
+def test_path_weight_respects_what_the_question_asks_about():
+    from app.services.retrieval import path_weight
+
+    assert path_weight("source/types/retry.ts", "How is the retry delay calculated?", 0.5, 0.5) == 0.5
+    assert path_weight("source/types/retry.ts", "What type does the retry option accept?", 0.5, 0.5) == 1.0
+    assert path_weight("test/types/retry.ts", "How is the retry delay calculated?", 0.5, 0.5) == 0.25
+    assert path_weight("source/core/Ky.ts", "How is the retry delay calculated?", 0.5, 0.5) == 1.0
+    assert path_weight("source/types/retry.ts", "How is the retry delay calculated?", 0.5, 1.0) == 1.0
+
+
 def test_tests_and_docs_are_down_weighted_unless_asked_for(settings, tmp_path):
     import shutil
     from contextlib import contextmanager
