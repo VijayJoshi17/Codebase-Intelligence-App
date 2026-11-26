@@ -118,5 +118,27 @@ What it shows:
 - **The judge is the same 3B model**, so treat answer scores as rough.
 
 Both weights were chosen on these same 30 questions, so treat them as sensible defaults rather
-than tuned optima, and re-check with new datasets. A run with a stronger chat model (Gemini or a
-larger local model) is still to do; that is where Deep mode should pull ahead.
+than tuned optima, and re-check with new datasets.
+
+### Larger local models
+
+The same 30 questions with three chat models, all graded by `llama3.1:8b` so no model grades
+itself. Full tables are in
+[`reports/model-comparison-ollama-cpu.md`](reports/model-comparison-ollama-cpu.md).
+
+| Model | Judge (Fast / Deep) | Key terms (Fast) | Cited expected files (Deep) | Seconds per answer (Fast) |
+| --- | ---: | ---: | ---: | ---: |
+| `qwen2.5-coder:3b` | 82% / 83% | 65% | 17% | 45 |
+| `qwen2.5-coder:7b` | 88% / 87% | 77% | 51% | 103 |
+| `qwen3:8b` | 83% / 87% | 83% | 44% | 175 |
+
+Bigger models are clearly better, and on CPU `qwen2.5-coder:7b` is the best balance. Deep mode
+didn't help with any of them: the larger models answered from the starting search without using
+the agent's tools, so the agent prompt is the next thing to improve.
+
+To compare models yourself, run each with `--no-judge`, then grade them all with one judge:
+
+```bash
+GENERATION_MODEL=qwen2.5-coder:7b python -m evaluation --no-judge --out reports/7b
+python -m evaluation --regrade reports/7b/*.json reports/3b/*.json --judge-model llama3.1:8b
+```
