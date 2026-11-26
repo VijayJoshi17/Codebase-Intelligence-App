@@ -34,6 +34,8 @@ class RepoOut(BaseModel):
     community_count: int
     languages: dict[str, int]
     embedding_model: str | None
+    embeddings_reused: int = 0
+    summaries_reused: int = 0
     needs_reindex: bool = False
     created_at: str
     updated_at: str

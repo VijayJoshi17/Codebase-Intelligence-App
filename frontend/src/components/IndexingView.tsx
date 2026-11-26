@@ -40,8 +40,14 @@ export function IndexingView({ repo, onRetry, disabled }: { repo: Repo; onRetry:
                 <span className="step-label">{step.label}</span>
                 <span className="step-meta mono muted">
                   {step.status === "scanning" && repo.file_count > 0 && `${formatNumber(repo.file_count)} files`}
-                  {step.status === "embedding" && (state === "current" ? `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}` : repo.chunk_count > 0 && `${formatNumber(repo.chunk_count)} chunks`)}
-                  {step.status === "graphing" && state === "current" && repo.progress_total > 0 && `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}`}
+                  {step.status === "embedding" &&
+                    (state === "current"
+                      ? `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}${repo.embeddings_reused ? ` new · ${formatNumber(repo.embeddings_reused)} unchanged` : ""}`
+                      : repo.chunk_count > 0 && `${formatNumber(repo.chunk_count)} chunks`)}
+                  {step.status === "graphing" &&
+                    state === "current" &&
+                    (repo.progress_total > 0 || repo.summaries_reused > 0) &&
+                    `${formatNumber(repo.progress_done)} of ${formatNumber(repo.progress_total)}${repo.summaries_reused ? ` · ${formatNumber(repo.summaries_reused)} unchanged` : ""}`}
                   {step.status === "graphing" && state !== "current" && repo.community_count > 0 && `${formatNumber(repo.community_count)} modules`}
                 </span>
                 {(step.status === "embedding" || step.status === "graphing") && state === "current" && <ProgressLine repo={repo} />}

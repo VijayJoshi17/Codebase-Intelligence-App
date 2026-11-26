@@ -37,6 +37,8 @@ class RepoRecord:
     community_count: int = 0
     languages: dict[str, int] = field(default_factory=dict)
     embedding_model: str | None = None  # Settings.embedding_id used to index this repo
+    embeddings_reused: int = 0  # chunks whose embedding was kept from the previous index
+    summaries_reused: int = 0  # module summaries kept from the previous index
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
     indexed_at: str | None = None

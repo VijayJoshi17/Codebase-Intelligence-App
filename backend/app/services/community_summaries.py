@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Callable
@@ -72,6 +73,35 @@ def parse_summary(text: str) -> tuple[str, str] | None:
     return (clean_title, clean_summary) if clean_title and clean_summary else None
 
 
+def community_fingerprint(files: list[str], file_hashes: dict[str, str]) -> str:
+    """Identifies a community by its files and their contents."""
+    digest = hashlib.sha256()
+    for path in sorted(files):
+        digest.update(f"{path}\x00{file_hashes.get(path, '')}\x00".encode())
+    return digest.hexdigest()
+
+
+def reuse_summaries(kg: KnowledgeGraph, previous: KnowledgeGraph | None, keep_embeddings: bool = True) -> int:
+    """Copy LLM summaries from the previous index for communities whose files didn't change.
+
+    The summary text doesn't depend on the embedding model, so it's re-used even after switching
+    models; its embedding only when ``keep_embeddings`` (same model). Returns how many were
+    re-used. Needs ``fingerprint`` set on both graphs' communities.
+    """
+    if previous is None:
+        return 0
+    earlier = {c.fingerprint: c for c in previous.communities if c.fingerprint and c.generated}
+    reused = 0
+    for community in kg.communities:
+        old = earlier.get(community.fingerprint or "")
+        if old is not None:
+            community.title, community.summary, community.generated = old.title, old.summary, True
+            if keep_embeddings and old.embedding is not None and summary_text(old) == summary_text(community):
+                community.embedding = old.embedding
+            reused += 1
+    return reused
+
+
 def summarize_communities(
     kg: KnowledgeGraph,
     chunks: list[Chunk],
@@ -83,13 +113,15 @@ def summarize_communities(
 ) -> None:
     """Fill in LLM titles/summaries for the largest ``limit`` communities and embed all of them.
 
+    Communities that already have an LLM summary (re-used from the previous index) are skipped.
     Failures are not fatal: a community keeps its structural fallback summary.
     """
     chunks_by_path: dict[str, list[Chunk]] = {}
     for chunk in sorted(chunks, key=lambda c: (c.path, c.start_line)):
         chunks_by_path.setdefault(chunk.path, []).append(chunk)
 
-    targets = [c for c in kg.communities if len(c.files) > 0][: max(0, limit)]
+    largest = [c for c in kg.communities if len(c.files) > 0][: max(0, limit)]
+    targets = [c for c in largest if not c.generated]
     for done, community in enumerate(targets, 1):
         try:
             prompt = community_context(repo_name, community, kg, chunks_by_path)
@@ -103,8 +135,14 @@ def summarize_communities(
         if on_progress:
             on_progress(done, len(targets))
 
-    texts = [f"{c.title}\n{c.summary}\nFiles: {', '.join(c.files[:20])}" for c in kg.communities]
+    # Embed every summary, except ones re-used unchanged (they keep their embedding).
+    pending = [c for c in kg.communities if c.embedding is None]
+    texts = [summary_text(c) for c in pending]
     if texts:
         vectors = embedder.embed_documents(texts)
-        for community, vector in zip(kg.communities, vectors, strict=True):
+        for community, vector in zip(pending, vectors, strict=True):
             community.embedding = vector
+
+
+def summary_text(community: Community) -> str:
+    return f"{community.title}\n{community.summary}\nFiles: {', '.join(community.files[:20])}"
