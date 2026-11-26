@@ -410,7 +410,8 @@ def _start_row(node) -> int:
     return row
 
 
-_COMMENT_PREFIXES = ("//", "/*", "*", "#", "--", ";;")
+# "#" alone is not a comment marker: JS private members (`#retry()`) and Rust attributes start with it.
+_COMMENT_PREFIXES = ("//", "/*", "*", "# ", "#!", "--", ";;")
 
 
 def _signature(source: bytes, node) -> str:
@@ -424,7 +425,7 @@ def _signature(source: bytes, node) -> str:
     text = source[start_node.start_byte : end].decode("utf-8", errors="replace")
     # Drop doc comments some grammars include in the node (rust `///`).
     lines = [ln.strip() for ln in text.splitlines()]
-    lines = [ln for ln in lines if ln and not ln.startswith(_COMMENT_PREFIXES)]
+    lines = [ln for ln in lines if ln and ln != "#" and not ln.startswith(_COMMENT_PREFIXES)]
     if not has_body:
         lines = lines[:1]  # no body: the declaration is its first line
     return " ".join(" ".join(lines).split()).rstrip("{:=;").strip()[:240]

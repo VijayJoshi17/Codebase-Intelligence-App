@@ -105,6 +105,9 @@ class Settings:
     # --- GraphRAG ---
     # Local search: chunks of symbols named in the question and their callers/callees.
     max_graph_chunks: int = field(default_factory=lambda: _int("MAX_GRAPH_CHUNKS", 4))
+    # Repo map (broad questions): central files' code added to the results, and files in the map.
+    repo_map_chunks: int = field(default_factory=lambda: _int("REPO_MAP_CHUNKS", 4))
+    repo_map_files: int = field(default_factory=lambda: _int("REPO_MAP_FILES", 12))
     # Global search: community (module) summaries added to the prompt.
     community_top_k: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K", 3))
     community_top_k_broad: int = field(default_factory=lambda: _int("COMMUNITY_TOP_K_BROAD", 8))

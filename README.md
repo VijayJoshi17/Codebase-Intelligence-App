@@ -11,7 +11,8 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Follow-up questions understand the conversation**: "how is error handling done in *that*?" is rewritten into a standalone question before the code is searched, and the answer shows how it was understood. See [Conversations](#conversations).
 - **Syntax-aware chunking for 300+ languages**: code is split into functions, classes and methods with [tree-sitter](https://tree-sitter.github.io/) (Python uses its own `ast`), and each chunk is embedded with its enclosing class and signature. See [How code is chunked](#how-code-is-chunked).
 - **Agentic RAG (Deep mode)**: an agent researches before answering. It searches the code, looks up symbols, reads line ranges, follows callers and callees, and lists modules, deciding each next step from what it found. Every step streams into the answer as a clickable trace. Fast mode (one GraphRAG pass) stays the default.
-- **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search).
+- **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search) and the repo map.
+- **Repo map**: the most central files and their key classes and functions, ranked with PageRank over imports and calls (as in [aider](https://aider.chat/docs/repomap.html)). Broad questions like "how is this organised?" get the central files' code and the map. See [Repo map](#repo-map).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
@@ -38,6 +39,7 @@ GraphRAG ([Edge et al., 2024](https://arxiv.org/abs/2404.16130)) builds a knowle
 | Summaries | The LLM writes a title and summary per community while indexing; summaries are embedded | `services/community_summaries.py` |
 | Local search | Symbols named in the question and in the top hits, plus their callers and callees | `services/retrieval.py` |
 | Global search | The module summaries closest to the question, more of them for broad questions | `services/retrieval.py` |
+| Repo map | For broad questions, the most central files' code and a ranked outline of the repository (see [Repo map](#repo-map)) | `services/repo_map.py` |
 
 Extracting the graph needs no LLM calls, so it's fast even for large repos. Because it comes from the syntax tree, Go receivers (`func (s *Server) Run()` → `Server.Run`), C++ out-of-line methods (`int Svc::helper()` → `Svc.helper`), Rust `impl` blocks and Kotlin, Swift, C# and Ruby classes all produce the same class → method structure as Python. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
 
@@ -77,11 +79,43 @@ The model sees the last few messages (`HISTORY_TURNS`), but code search only see
 
 First questions are never rewritten. If the rewrite fails or looks wrong, the original question is used. The rewrite costs one short model call per follow-up; `REWRITE_FOLLOWUPS=false` turns it off.
 
+## Repo map
+
+Similarity search answers specific questions well but broad ones badly: no code looks like "how is this project organised?". So every index also ranks the repository's files and symbols, an idea from [aider's repo map](https://aider.chat/docs/repomap.html), using the graphs the index already has (`services/repo_map.py`):
+
+- **Files** are ranked by how much the rest of the code depends on them (PageRank over imports and cross-file calls) combined with how many other parts they use. Core files do both. The combination is a geometric mean, so a small module that everything imports but that uses nothing (exceptions, type guards) doesn't top the list. Conventional entry points (`index.ts`, `main.go`, `__init__.py`, `lib.rs`...) get a boost, larger files count a little more, and tests, docs, examples and type files are down-weighted.
+- **Symbols** are ranked by PageRank over the call graph (being called by important code makes a function important), scaled by their file's rank.
+
+The result is a compact outline, most important first. The start of the map for [ky](https://github.com/sindresorhus/ky):
+
+```
+source/core/Ky.ts
+  getCurrentTime = (): number =>
+  raceWithTimeout = <T>(promise: Promise<T>, milliseconds: number): Promise<T | typeof timedOut> =>
+  ...
+  class Ky
+    #getRemainingTotalTimeout(): number
+    #getNormalizedOptions(): NormalizedOptions
+    ...
+source/utils/merge.ts
+  deepMergeInternal = <T>(isRoot: boolean, ...sources: Array<Partial<T> | undefined>): T =>
+  ...
+source/index.ts
+  createRequest = (input: Input, getOptions: () => Options): ResponsePromise =>
+  createInstance = (defaults?: Partial<Options>): KyInstance =>
+```
+
+Within a file, symbols are ranked by how much other code calls them, so a heavily used private helper can outrank a public method that is called from outside the repository (here `Ky.create`).
+
+For broad questions, the code of the most central files is added right after the best search hits (`REPO_MAP_CHUNKS`) and the outline goes into the prompt (`REPO_MAP_FILES`). Deep mode has a `repo_map` tool. Ranking needs no LLM calls and takes well under a second. Repos indexed before the repo map get ranked on first use; re-indexing stores the ranks.
+
+In the benchmark this raised file recall on architecture questions from 54% to 100% and overall recall from 85% to 88%, with the other question types unchanged. There are only two architecture questions so far and the ranking was tuned while looking at those repositories, so treat the 100% as optimistic.
+
 ## Deep mode (Agentic RAG)
 
 Switch **Fast / Deep** under the question box. Deep mode runs a short research loop instead of a single retrieval pass:
 
-1. The model gets eight tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
+1. The model gets nine tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `repo_map`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
 2. It calls tools, reads the results and decides what to look at next, up to `AGENT_MAX_STEPS` (6) calls.
 3. It answers from what it read, and everything it read becomes the answer's sources. If it runs out of steps, the answer is written from the gathered evidence. If it tries to answer without looking anything up, a search runs first so the answer is grounded.
 
@@ -116,6 +150,8 @@ backend/
       chunking.py         Syntax-aware chunking with line ranges and context lines
       graph.py            Import resolution → file dependency graph
       knowledge_graph.py  GraphRAG: symbols, call graph, Louvain communities
+      repo_map.py         PageRank over files and symbols → ranked outline of the repository
+      paths.py            Which files are tests, docs, examples or type definitions
       community_summaries.py  LLM titles/summaries for communities
       llm.py              Embedder/Generator interfaces + Ollama, Gemini and OpenAI-compatible providers
       conversation.py     Rewrites follow-up questions into standalone ones before retrieval
@@ -242,6 +278,8 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
 | `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
+| `REPO_MAP_CHUNKS` | `4` | Central files' code added for broad questions (`0` = off) |
+| `REPO_MAP_FILES` | `12` | Files in the repo map shown to the model for broad questions (`0` = off) |
 | `SECONDARY_FILE_WEIGHT` | `0.5` | Down-weights tests, docs and examples unless the question is about them (`1.0` = off) |
 | `TYPE_FILE_WEIGHT` | `0.5` | Down-weights type definitions (`types/`, `*.d.ts`, `*.pyi`) unless the question is about types (`1.0` = off) |
 | `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
@@ -282,7 +320,7 @@ make eval-retrieval   # retrieval only, no LLM needed
 make eval             # retrieval + answers + LLM judge, with your configured models
 ```
 
-Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only and 85% with hybrid search + GraphRAG (Hit@5 90%). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%. Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
+Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only and 88% with hybrid search + GraphRAG + repo map (Hit@5 90%). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%, and the repo map raised it to 77% and architecture questions from 54% to 100% (only two such questions so far). Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
 
 ## Development
 

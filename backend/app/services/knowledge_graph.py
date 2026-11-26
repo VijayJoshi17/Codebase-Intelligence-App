@@ -26,6 +26,7 @@ from pathlib import Path
 
 from app.services.chunking import _BOUNDARY_RE, Chunk
 from app.services.graph import Graph
+from app.services.paths import is_secondary_path
 from app.services.scanner import SourceFile
 from app.services.syntax import outline
 
@@ -40,6 +41,8 @@ class Symbol:
     start_line: int
     end_line: int
     chunk_id: str | None = None
+    signature: str = ""  # e.g. "def sign(self, value: bytes) -> bytes:"
+    rank: float = 0.0  # importance in the repo map (see app.services.repo_map)
 
 
 @dataclass
@@ -60,6 +63,7 @@ class KnowledgeGraph:
     calls: list[tuple[str, str]] = field(default_factory=list)  # (caller id, callee id)
     communities: list[Community] = field(default_factory=list)
     file_community: dict[str, int] = field(default_factory=dict)
+    file_rank: dict[str, float] = field(default_factory=dict)  # repo map: how central each file is
 
     def __post_init__(self) -> None:
         self._index()
@@ -107,6 +111,7 @@ class KnowledgeGraph:
             "calls": self.calls,
             "communities": [asdict(c) for c in self.communities],
             "file_community": self.file_community,
+            "file_rank": self.file_rank,
         }
 
     @classmethod
@@ -117,6 +122,7 @@ class KnowledgeGraph:
             calls=[tuple(edge) for edge in data.get("calls", [])],
             communities=[Community(**c) for c in data.get("communities", [])],
             file_community={k: int(v) for k, v in data.get("file_community", {}).items()},
+            file_rank={k: float(v) for k, v in data.get("file_rank", {}).items()},
         )
 
 
@@ -134,7 +140,14 @@ def _outline_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]] | None:
     for top in defs:
         for d in top.walk():
             symbol = Symbol(
-                f"{file.path}::{d.qualname}", d.name, d.qualname, d.kind, file.path, d.start_line, d.end_line
+                f"{file.path}::{d.qualname}",
+                d.name,
+                d.qualname,
+                d.kind,
+                file.path,
+                d.start_line,
+                d.end_line,
+                signature=d.signature,
             )
             found.append((symbol, d.calls))
     return found
@@ -306,6 +319,9 @@ def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_gra
 
     def resolve(caller: Symbol, name: str) -> Symbol | None:
         candidates = [s for s in by_name.get(name, []) if s.id != caller.id]
+        if not is_secondary_path(caller.path):
+            # Source code never calls into tests, docs or examples.
+            candidates = [s for s in candidates if not is_secondary_path(s.path)]
         if not candidates:
             return None
         same_file = [s for s in candidates if s.path == caller.path]
@@ -335,6 +351,9 @@ def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_gra
 
     kg = KnowledgeGraph(symbols=symbols, calls=calls)
     _detect_communities(kg, [f.path for f in files], file_graph)
+    from app.services.repo_map import rank_repository  # imports this module
+
+    rank_repository(kg, file_graph)
     return kg
 
 

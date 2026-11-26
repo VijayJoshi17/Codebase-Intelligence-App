@@ -24,6 +24,7 @@ from app.services.generation import SYSTEM_PROMPT, build_prompt, trim_history
 from app.services.graph import Graph
 from app.services.knowledge_graph import Community, KnowledgeGraph, Symbol
 from app.services.llm import AgentMessage, AgentReply, ChatTurn, Generator, ToolCall, ToolSpec, ToolsUnsupported
+from app.services.repo_map import central_files, ensure_ranked, render_repo_map
 from app.services.retrieval import Retrieval, RetrievedChunk, Retriever
 from app.services.vector_store import StoredChunk, VectorStore
 
@@ -39,7 +40,7 @@ AGENT_SYSTEM = """You are researching the GitHub repository "{repo}" to answer t
 How to work:
 - If the question names a function, class or method, start with find_symbol or read_symbol.
 - If it asks about a concept or behaviour, start with search_code using words likely to appear in the code.
-- If it asks about the purpose or structure of the project, start with list_modules.
+- If it asks about the purpose or structure of the project, start with repo_map (the most central files and their key symbols), then list_modules.
 - Read code before relying on it. Follow calls with get_callees or get_callers when the answer depends on what happens next.
 - Use at most {max_steps} tool calls in total, then answer. Stop as soon as you can answer.
 
@@ -109,6 +110,12 @@ TOOLS = [
         "get_callers",
         "List the functions and methods that call a given function or method.",
         _schema({"name": {"type": "string"}}, ["name"]),
+    ),
+    ToolSpec(
+        "repo_map",
+        "Show the repository's most central files (ranked by how much they use and are used by the rest of the code)"
+        " with their key classes and functions as signatures. Best first step for questions about structure.",
+        _schema({}, []),
     ),
     ToolSpec(
         "list_modules",
@@ -316,6 +323,18 @@ class CodeTools:
 
     def _tool_get_callers(self, index: int, name: str = "", **_) -> tuple[str, Step]:
         return self._neighbours(index, name, "callers")
+
+    def _tool_repo_map(self, index: int, **_) -> tuple[str, Step]:
+        if not self.kg:
+            return "No repo map: this repository has no code graph.", Step(
+                index, "repo_map", "Looked for a repo map", "none", error=True
+            )
+        ensure_ranked(self.kg, self.graph)
+        files = central_files(self.kg, 12)
+        text = render_repo_map(self.kg)
+        return text or "No central files were found.", Step(
+            index, "repo_map", "Read the repo map", f"{len(files)} central files"
+        )
 
     def _tool_list_modules(self, index: int, **_) -> tuple[str, Step]:
         communities = self.kg.communities if self.kg else []

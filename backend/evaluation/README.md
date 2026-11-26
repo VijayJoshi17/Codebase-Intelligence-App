@@ -66,6 +66,28 @@ terms. To add a dataset, copy one of the JSON files in `datasets/`, pin a tag, a
 
 ## Results so far
 
+### Repo map, `nomic-embed-text`
+
+Same setup as below, after adding the repo map (central files' code and a ranked outline for
+broad questions; see "Repo map" in the main README). Report:
+[`retrieval-nomic-repo-map.md`](reports/retrieval-nomic-repo-map.md).
+
+| `graphrag` (Fast mode retrieval) | File recall | Hit@5 | MRR | ky | itsdangerous | architecture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tree-sitter chunking | 85% | 90% | 0.76 | 72% | 98% | 54% |
+| + repo map | **88%** | 90% | 0.76 | **77%** | **100%** | **100%** |
+
+Locate, explain and trace questions were unchanged. Ranking files by PageRank alone put tiny
+modules everything imports first (`exc.py`, `utils/is.ts`); combining "depended on" with "uses
+other parts" (geometric mean), weighting by code size and boosting entry points put
+`signer.py`/`serializer.py`/`timed.py` and `Ky.ts`/`merge.ts`/`index.ts` on top, which are the
+expected files of the two architecture questions. Those weights were chosen while looking at these
+two repositories, and there are only two architecture questions, so the 100% is optimistic; more
+architecture questions on other repositories are needed to confirm it.
+
+This run re-indexed both repositories with incremental re-indexing: the whole benchmark, including
+re-indexing, took 27 seconds instead of about 15 minutes.
+
 ### Syntax-aware chunking and rerankers, `nomic-embed-text`
 
 Retrieval only, with the real local embedding model (`--embedder provider`, Ollama
