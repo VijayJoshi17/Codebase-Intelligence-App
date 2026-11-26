@@ -28,7 +28,7 @@ export interface Repo {
 
 export interface Health {
   status: "ok";
-  provider: "gemini" | "ollama" | string;
+  provider: "gemini" | "ollama" | "openrouter" | string;
   llm_configured: boolean;
   llm_message: string | null;
   generation_model: string;
@@ -74,9 +74,12 @@ export interface ChatMessage {
   mode?: ChatMode;
   error?: string;
   pending?: boolean;
+  /** A follow-up rewritten to stand alone ("that" resolved from the conversation), as it was searched. */
+  rewrite?: string;
 }
 
 export type ChatEvent =
+  | { type: "rewrite"; question: string }
   | { type: "sources"; sources: Source[]; modules?: Module[] }
   | { type: "step"; step: AgentStep }
   | { type: "token"; text: string }

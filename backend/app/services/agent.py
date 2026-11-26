@@ -383,8 +383,14 @@ class Agent:
         history: list[ChatTurn],
         kg: KnowledgeGraph | None,
         graph: Graph,
+        standalone: str | None = None,
     ) -> Iterator[dict]:
-        """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events."""
+        """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events.
+
+        ``standalone`` is the question rewritten to stand on its own (a follow-up's "that"
+        replaced with what it refers to); it steers the research, while ``question`` is answered.
+        """
+        standalone = standalone or question
         max_steps = max(1, self.settings.agent_max_steps)
         tools = CodeTools(repo_id, self.retriever, self.store, kg, graph)
         system = AGENT_SYSTEM.format(repo=repo_name, max_steps=max_steps)
@@ -397,7 +403,10 @@ class Agent:
                 + "\n".join(f"{t.role.capitalize()}: {t.content[:600]}" for t in earlier)
                 + "\n\n"
             )
-        messages = [AgentMessage("user", f"{context}Question: {question}")]
+        asked = f"Question: {question}"
+        if standalone != question:
+            asked += f"\n(In the context of this conversation, this asks: {standalone})"
+        messages = [AgentMessage("user", f"{context}{asked}")]
 
         native = callable(getattr(self.generator, "chat_tools", None))
         answer, calls_made, rounds = "", 0, 0
@@ -425,7 +434,7 @@ class Agent:
         # An answer with no research behind it isn't grounded: search once, then write it.
         if calls_made == 0:
             calls_made += 1
-            _result, step = tools.run("search_code", {"query": question}, calls_made)
+            _result, step = tools.run("search_code", {"query": standalone}, calls_made)
             yield {"type": "step", "step": step.to_dict()}
             answer = ""
 
@@ -441,6 +450,6 @@ class Agent:
                 yield {"type": "token", "text": piece}
             return
         # Out of steps (or the model never answered): write the answer from everything gathered.
-        prompt = build_prompt(question, retrieval, graph)
+        prompt = build_prompt(question, retrieval, graph, standalone)
         for token in self.generator.stream(SYSTEM_PROMPT.format(repo=repo_name), earlier, prompt):
             yield {"type": "token", "text": token}

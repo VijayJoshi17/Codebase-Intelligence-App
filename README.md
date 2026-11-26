@@ -119,6 +119,8 @@ If you pick a different model, pull it and set it in `backend/.env`, e.g. `GENER
 
 > Prefer the cloud? Set `GEMINI_API_KEY` in `backend/.env` ([get a key](https://aistudio.google.com/apikey)) and the app uses Gemini automatically.
 
+> **Free cloud models with OpenRouter.** Set `OPENROUTER_API_KEY` in `backend/.env` ([get a free key](https://openrouter.ai/keys)). Answers then come from OpenRouter's free models: by default `openrouter/free`, which picks a free model per request and only chooses tool-capable ones for Deep mode. You can also pin one with `GENERATION_MODEL=<model>:free`. Embeddings stay on local Ollama, so you only need `ollama pull nomic-embed-text`. Free models are rate limited; the app retries on 429, and `OPENROUTER_FALLBACK_MODELS` lists extra `:free` models to try.
+
 ### 2. Install and run the app
 
 ```bash

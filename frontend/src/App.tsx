@@ -1,11 +1,12 @@
 import { AlertTriangle, Menu } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "./components/ChatPanel";
 import { ExplorerPanel } from "./components/ExplorerPanel";
 import { IndexingView } from "./components/IndexingView";
 import { LogoMark } from "./components/Logo";
 import { RepoHeader, type Tab, TABS } from "./components/RepoHeader";
 import { Sidebar } from "./components/Sidebar";
+import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
 import { Welcome } from "./components/Welcome";
 import { useRepos } from "./hooks/useRepos";
 import { api } from "./lib/api";
@@ -27,6 +28,7 @@ export default function App() {
   const [{ repoId, tab }, setRoute] = useState(readHash);
   const [explorerPath, setExplorerPath] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
 
   const checkHealth = useCallback(() => {
     api
@@ -100,7 +102,8 @@ export default function App() {
   const llmMissing = !!health && !health.llm_configured;
 
   return (
-    <div className="layout">
+    <div className="layout" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+      <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} />
       <Sidebar
         repos={repos}
         loading={loading}

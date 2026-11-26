@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DataSet, Network } from "vis-network/standalone";
 import { api } from "../lib/api";
 import { GROUP_COLORS } from "../lib/format";
+import { useResolvedTheme } from "../lib/theme";
 import type { GraphData, Module, Repo } from "../lib/types";
 
 interface Props {
@@ -34,6 +35,7 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
   const [activeModule, setActiveModule] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const network = useRef<Network | null>(null);
+  const theme = useResolvedTheme();
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +117,8 @@ export function GraphPanel({ repo, onOpenFile }: Props) {
       net.destroy();
       network.current = null;
     };
-  }, [data, groups, keyOf, onOpenFile]);
+    // `theme` is a dependency so the canvas redraws with the new theme's colors.
+  }, [data, groups, keyOf, onOpenFile, theme]);
 
   const focus = (path: string) => {
     setActiveModule(null);

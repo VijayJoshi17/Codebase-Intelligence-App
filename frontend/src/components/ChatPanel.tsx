@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUp, CornerDownLeft, Eraser, Square } from "lucide-react";
+import { AlertCircle, ArrowUp, CornerDownLeft, Eraser, MessageSquare, Square } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "../hooks/useChat";
 import { api } from "../lib/api";
@@ -55,9 +55,27 @@ export function ChatPanel({ repo }: { repo: Repo }) {
     safeStorage.set("codeintel.mode", next);
   };
 
+  // Follow a streaming answer only while the reader is at the bottom; scrolling up to read stops it.
+  const following = useRef(true);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  const lastQuestionId = [...messages].reverse().find((m) => m.role === "user")?.id;
+
+  // A new question scrolls to the top of the view, so it's read first and its answer flows below it.
   useEffect(() => {
     const el = scroller.current;
-    if (el && messages.length) el.scrollTop = el.scrollHeight;
+    if (!el || !lastQuestionId) return;
+    const turn = el.querySelector<HTMLElement>(`[data-turn="${lastQuestionId}"]`);
+    if (turn) el.scrollTop += turn.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    onScroll();
+  }, [lastQuestionId]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
@@ -90,7 +108,7 @@ export function ChatPanel({ repo }: { repo: Repo }) {
   return (
     <div className={`chat-layout${peek ? " with-peek" : ""}`}>
       <section className="chat">
-        <div className="chat-scroll" ref={scroller}>
+        <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
           <div className="chat-column">
             {turns.length === 0 ? (
               <div className="chat-empty">
@@ -109,9 +127,19 @@ export function ChatPanel({ repo }: { repo: Repo }) {
               </div>
             ) : (
               <ol className="turns">
-                {turns.map(({ question, answer }) => (
-                  <li key={question.id} className="turn">
-                    <p className="question">{question.content}</p>
+                {turns.map(({ question, answer }, i) => (
+                  <li key={question.id} className="turn" data-turn={question.id}>
+                    <div className="question" title={question.content}>
+                      <span className="question-label">
+                        <MessageSquare size={12} /> Question {i + 1}
+                      </span>
+                      <p className="question-text">{question.content}</p>
+                      {answer?.rewrite && (
+                        <p className="question-rewrite" title="Your follow-up, rewritten with the conversation's context before searching the code">
+                          <span className="muted">Understood as</span> {answer.rewrite}
+                        </p>
+                      )}
+                    </div>
                     {answer && (
                       <div className="answer">
                         {answer.mode === "deep" && (answer.steps?.length || answer.pending) ? (

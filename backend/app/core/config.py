@@ -36,13 +36,20 @@ def _list(name: str, default: list[str]) -> list[str]:
 DEFAULT_MODELS = {
     "gemini": {"generation": "gemini-2.5-flash", "embedding": "gemini-embedding-001"},
     "ollama": {"generation": "qwen2.5-coder:7b", "embedding": "nomic-embed-text"},
+    # OpenRouter answers questions; embeddings stay on the local Ollama server.
+    # "openrouter/free" routes each request to a free model that supports the request's
+    # features (e.g. tool calling for Deep mode).
+    "openrouter": {"generation": "openrouter/free", "embedding": "nomic-embed-text"},
 }
+
+PROVIDERS = set(DEFAULT_MODELS)
 
 
 @dataclass(frozen=True)
 class Settings:
     # --- LLM provider ---
-    # "auto" uses Gemini when GEMINI_API_KEY is set, otherwise a local Ollama server.
+    # "auto" uses Gemini when GEMINI_API_KEY is set, else OpenRouter when OPENROUTER_API_KEY is
+    # set, otherwise a local Ollama server.
     llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "auto").strip().lower())
     gemini_api_key: str | None = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY") or None)
     # Empty means "use the provider's default" (see DEFAULT_MODELS).
@@ -50,6 +57,15 @@ class Settings:
     embedding_model_override: str | None = field(default_factory=lambda: os.environ.get("EMBEDDING_MODEL") or None)
     embedding_dimensions: int = field(default_factory=lambda: _int("EMBEDDING_DIMENSIONS", 768))  # Gemini only
     embedding_batch_size: int = field(default_factory=lambda: _int("EMBEDDING_BATCH_SIZE", 64))
+
+    # --- OpenRouter (generation; embeddings come from Ollama) ---
+    openrouter_api_key: str | None = field(default_factory=lambda: os.environ.get("OPENROUTER_API_KEY") or None)
+    openrouter_base_url: str = field(
+        default_factory=lambda: os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    )
+    # Extra models tried in order when the main one is rate limited or down (keep them ":free").
+    openrouter_fallback_models: list[str] = field(default_factory=lambda: _list("OPENROUTER_FALLBACK_MODELS", []))
+    openrouter_timeout: int = field(default_factory=lambda: _int("OPENROUTER_TIMEOUT", 180))
 
     # --- Ollama (local models) ---
     ollama_base_url: str = field(
@@ -87,6 +103,11 @@ class Settings:
     # keep a structural summary built from their files and symbols).
     graph_summary_limit: int = field(default_factory=lambda: _int("GRAPH_SUMMARY_LIMIT", 24))
     history_turns: int = field(default_factory=lambda: _int("HISTORY_TURNS", 6))
+    # Rewrite follow-ups ("how are errors handled in that?") into standalone questions before
+    # searching, so retrieval finds the code the conversation is about. Costs one short LLM call.
+    rewrite_followups: bool = field(
+        default_factory=lambda: os.environ.get("REWRITE_FOLLOWUPS", "true").strip().lower() not in {"0", "false", "no"}
+    )
 
     # --- Agentic (Deep) mode ---
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 6))
@@ -98,9 +119,16 @@ class Settings:
 
     @property
     def provider(self) -> str:
-        if self.llm_provider in {"gemini", "ollama"}:
+        if self.llm_provider in PROVIDERS:
             return self.llm_provider
-        return "gemini" if self.gemini_api_key else "ollama"
+        if self.gemini_api_key:
+            return "gemini"
+        return "openrouter" if self.openrouter_api_key else "ollama"
+
+    @property
+    def embedding_provider(self) -> str:
+        """Which service produces embeddings (OpenRouter has no free embeddings, so it uses Ollama)."""
+        return "ollama" if self.provider == "openrouter" else self.provider
 
     @property
     def generation_model(self) -> str:
@@ -113,8 +141,8 @@ class Settings:
     @property
     def embedding_id(self) -> str:
         """Identifies the vector space; repos indexed under a different one must be re-indexed."""
-        suffix = f"@{self.embedding_dimensions}" if self.provider == "gemini" else ""
-        return f"{self.provider}:{self.embedding_model}{suffix}"
+        suffix = f"@{self.embedding_dimensions}" if self.embedding_provider == "gemini" else ""
+        return f"{self.embedding_provider}:{self.embedding_model}{suffix}"
 
     @property
     def chroma_dir(self) -> Path:

@@ -21,7 +21,7 @@ Rules:
 MAX_HISTORY_CHARS = 2000
 
 
-def build_prompt(question: str, retrieval: Retrieval, graph: Graph) -> str:
+def build_prompt(question: str, retrieval: Retrieval, graph: Graph, standalone: str | None = None) -> str:
     blocks = []
     for i, item in enumerate(retrieval.chunks, 1):
         chunk = item.chunk
@@ -46,7 +46,10 @@ def build_prompt(question: str, retrieval: Retrieval, graph: Graph) -> str:
     if imports:
         sections.append(f"## File imports\n{imports}")
 
-    sections.append(f"## Question\n{question}")
+    if standalone and standalone != question:
+        sections.append(f"## Question\n{question}\n\n(In the context of this conversation, this asks: {standalone})")
+    else:
+        sections.append(f"## Question\n{question}")
     return "\n\n".join(sections)
 
 
@@ -66,9 +69,10 @@ def stream_answer(
     graph: Graph,
     history: list[ChatTurn],
     max_history_turns: int,
+    standalone: str | None = None,
 ) -> Iterator[str]:
     yield from generator.stream(
         SYSTEM_PROMPT.format(repo=repo_name),
         trim_history(history, max_history_turns),
-        build_prompt(question, retrieval, graph),
+        build_prompt(question, retrieval, graph, standalone),
     )

@@ -49,6 +49,11 @@ class FakeGenerator:
         if system.startswith("You grade answers"):
             yield '{"score": 2, "reason": "Matches the reference."}'
             return
+        if system.startswith("You rewrite follow-up questions"):
+            self.rewrite_prompts = getattr(self, "rewrite_prompts", []) + [prompt]
+            # Default: the follow-up is already standalone, so echo it back.
+            yield getattr(self, "rewrite_reply", None) or prompt.split("Follow-up question: ")[1].split("\n")[0]
+            return
         if system.startswith("You describe one part of a codebase"):
             self.summary_prompts = getattr(self, "summary_prompts", []) + [prompt]
             yield "Title: Authentication helpers\n"

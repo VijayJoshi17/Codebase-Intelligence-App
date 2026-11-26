@@ -1,6 +1,7 @@
-import { RefreshCw, Trash2, X } from "lucide-react";
+import { Monitor, Moon, RefreshCw, Sun, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { relativeTime, STATUS_LABELS } from "../lib/format";
+import { type ThemeMode, useThemeMode } from "../lib/theme";
 import type { Health, Repo } from "../lib/types";
 import { LogoMark } from "./Logo";
 import { isBusy, ProgressLine, progressPercent, StatusDot } from "./StatusBadge";
@@ -28,7 +29,7 @@ export function toRepoUrl(value: string): string | null {
   if (SHORTHAND_PATTERN.test(v)) return `https://github.com/${v}`;
   return REPO_URL_PATTERN.test(v) ? v : null;
 }
-const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama", gemini: "Gemini" };
+const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter" };
 
 export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelete, onReindex, open, onClose, disabled, health }: Props) {
   const [url, setUrl] = useState("");
@@ -145,13 +146,43 @@ export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelet
         })}
       </nav>
 
-      {health && (
-        <footer className="sidebar-footer" title={`Embeddings: ${health.embedding_model}`}>
-          <span className={`status-dot ${health.llm_configured ? "ready" : "failed"}`} aria-hidden />
-          <span className="footer-provider">{PROVIDER_LABELS[health.provider] ?? health.provider}</span>
-          <span className="mono muted footer-model">{health.generation_model}</span>
-        </footer>
-      )}
+      <footer className="sidebar-footer">
+        {health && (
+          <span className="footer-llm" title={`${health.generation_model} · Embeddings: ${health.embedding_model}`}>
+            <span className={`status-dot ${health.llm_configured ? "ready" : "failed"}`} aria-hidden />
+            <span className="footer-provider">{PROVIDER_LABELS[health.provider] ?? health.provider}</span>
+            <span className="mono muted footer-model">{health.generation_model}</span>
+          </span>
+        )}
+        <ThemeSwitch />
+      </footer>
     </aside>
+  );
+}
+
+const THEME_OPTIONS: { mode: ThemeMode; label: string; Icon: typeof Sun }[] = [
+  { mode: "system", label: "System", Icon: Monitor },
+  { mode: "light", label: "Light", Icon: Sun },
+  { mode: "dark", label: "Dark", Icon: Moon },
+];
+
+function ThemeSwitch() {
+  const [mode, setMode] = useThemeMode();
+  return (
+    <div className="segmented small theme-switch" role="radiogroup" aria-label="Theme">
+      {THEME_OPTIONS.map(({ mode: option, label, Icon }) => (
+        <button
+          key={option}
+          role="radio"
+          aria-checked={mode === option}
+          aria-label={`${label} theme`}
+          title={`${label} theme`}
+          className={mode === option ? "active" : ""}
+          onClick={() => setMode(option)}
+        >
+          <Icon size={14} />
+        </button>
+      ))}
+    </div>
   );
 }
