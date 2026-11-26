@@ -28,7 +28,7 @@ export interface Repo {
 
 export interface Health {
   status: "ok";
-  provider: "gemini" | "ollama" | string;
+  provider: "gemini" | "ollama" | "openai" | string;
   llm_configured: boolean;
   llm_message: string | null;
   generation_model: string;

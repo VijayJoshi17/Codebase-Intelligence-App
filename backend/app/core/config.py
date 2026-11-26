@@ -36,13 +36,19 @@ def _list(name: str, default: list[str]) -> list[str]:
 DEFAULT_MODELS = {
     "gemini": {"generation": "gemini-2.5-flash", "embedding": "gemini-embedding-001"},
     "ollama": {"generation": "qwen2.5-coder:7b", "embedding": "nomic-embed-text"},
+    # Any OpenAI-compatible chat API (OpenRouter, Groq, Cerebras, LM Studio...). Embeddings come
+    # from the local Ollama server, since most of these services don't offer them.
+    "openai": {"generation": "google/gemma-4-31b-it:free", "embedding": "nomic-embed-text"},
 }
+
+PROVIDERS = set(DEFAULT_MODELS)
 
 
 @dataclass(frozen=True)
 class Settings:
     # --- LLM provider ---
-    # "auto" uses Gemini when GEMINI_API_KEY is set, otherwise a local Ollama server.
+    # "auto" uses Gemini when GEMINI_API_KEY is set, an OpenAI-compatible API when OPENAI_API_KEY
+    # is set, otherwise a local Ollama server.
     llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "auto").strip().lower())
     gemini_api_key: str | None = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY") or None)
     # Empty means "use the provider's default" (see DEFAULT_MODELS).
@@ -50,6 +56,13 @@ class Settings:
     embedding_model_override: str | None = field(default_factory=lambda: os.environ.get("EMBEDDING_MODEL") or None)
     embedding_dimensions: int = field(default_factory=lambda: _int("EMBEDDING_DIMENSIONS", 768))  # Gemini only
     embedding_batch_size: int = field(default_factory=lambda: _int("EMBEDDING_BATCH_SIZE", 64))
+
+    # --- OpenAI-compatible chat API (LLM_PROVIDER=openai) ---
+    openai_api_key: str | None = field(default_factory=lambda: os.environ.get("OPENAI_API_KEY") or None)
+    openai_base_url: str = field(
+        default_factory=lambda: os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    )
+    openai_timeout: int = field(default_factory=lambda: _int("OPENAI_TIMEOUT", 180))
 
     # --- Ollama (local models) ---
     ollama_base_url: str = field(
@@ -103,9 +116,16 @@ class Settings:
 
     @property
     def provider(self) -> str:
-        if self.llm_provider in {"gemini", "ollama"}:
+        if self.llm_provider in PROVIDERS:
             return self.llm_provider
-        return "gemini" if self.gemini_api_key else "ollama"
+        if self.gemini_api_key:
+            return "gemini"
+        return "openai" if self.openai_api_key else "ollama"
+
+    @property
+    def embedding_provider(self) -> str:
+        """Where embeddings come from: Gemini, or the local Ollama server for the other providers."""
+        return "gemini" if self.provider == "gemini" else "ollama"
 
     @property
     def generation_model(self) -> str:
@@ -118,8 +138,8 @@ class Settings:
     @property
     def embedding_id(self) -> str:
         """Identifies the vector space; repos indexed under a different one must be re-indexed."""
-        suffix = f"@{self.embedding_dimensions}" if self.provider == "gemini" else ""
-        return f"{self.provider}:{self.embedding_model}{suffix}"
+        suffix = f"@{self.embedding_dimensions}" if self.embedding_provider == "gemini" else ""
+        return f"{self.embedding_provider}:{self.embedding_model}{suffix}"
 
     @property
     def chroma_dir(self) -> Path:
