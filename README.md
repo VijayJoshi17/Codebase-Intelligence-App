@@ -8,6 +8,8 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 
 - **Runs fully locally** with [Ollama](https://ollama.com): no API key and no cost, and your code never leaves your machine. Gemini is supported as an optional cloud provider.
 - **Chat** with streaming answers, conversation memory, stop/clear, and sources linked to the exact lines on GitHub.
+- **Follow-up questions understand the conversation**: "how is error handling done in *that*?" is rewritten into a standalone question before the code is searched, and the answer shows how it was understood. See [Conversations](#conversations).
+- **Syntax-aware chunking for 300+ languages**: code is split into functions, classes and methods with [tree-sitter](https://tree-sitter.github.io/) (Python uses its own `ast`), and each chunk is embedded with its enclosing class and signature. See [How code is chunked](#how-code-is-chunked).
 - **Agentic RAG (Deep mode)**: an agent researches before answering. It searches the code, looks up symbols, reads line ranges, follows callers and callees, and lists modules, deciding each next step from what it found. Every step streams into the answer as a clickable trace. Fast mode (one GraphRAG pass) stays the default.
 - **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
@@ -19,7 +21,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 
 ## Design
 
-The interface uses graphite neutrals, the Geist and Geist Mono typefaces (bundled, so it works offline) and a single amber accent. Amber marks only the main action, the current selection and cited code, like a highlighter on a printed listing. Citations such as `src/app/main.py:12-40` in an answer are clickable and open the cited lines next to the conversation. The app follows your system's light or dark setting.
+The interface uses graphite neutrals, the Geist and Geist Mono typefaces (bundled, so it works offline) and a single amber accent. Amber marks only the main action, the current selection and cited code, like a highlighter on a printed listing. Citations such as `src/app/main.py:12-40` in an answer are clickable and open the cited lines next to the conversation. Each question stays pinned above its answer while you scroll. A switch in the sidebar picks System, Light or Dark, and the sidebar can be resized by dragging its edge (double-click to reset); both are remembered per browser.
 
 The visual pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), licensed CC BY 4.0. Its spacing, color, type and motion guidelines shaped the tokens in `frontend/src/styles.css`.
 
@@ -29,14 +31,38 @@ GraphRAG ([Edge et al., 2024](https://arxiv.org/abs/2404.16130)) builds a knowle
 
 | Step | What happens | Where |
 | --- | --- | --- |
-| Entities | Functions, classes and methods, from the Python AST and declaration patterns for other languages | `services/knowledge_graph.py` |
-| Relationships | `calls` (resolved within the class, the file, then imported files; ambiguous names are skipped), `contains`, and file `imports` | `services/knowledge_graph.py`, `services/graph.py` |
+| Entities | Functions, classes and methods with their real line spans, from each file's syntax outline (Python `ast`, tree-sitter for other languages) | `services/syntax.py`, `services/knowledge_graph.py` |
+| Relationships | `calls` taken from the call sites in the syntax tree (resolved within the class, the file, then imported files; ambiguous names are skipped), `contains`, and file `imports` | `services/knowledge_graph.py`, `services/graph.py` |
 | Communities | Louvain clustering over files, weighted by imports and cross-file calls; files with no links are grouped by folder | `services/knowledge_graph.py` |
 | Summaries | The LLM writes a title and summary per community while indexing; summaries are embedded | `services/community_summaries.py` |
 | Local search | Symbols named in the question and in the top hits, plus their callers and callees | `services/retrieval.py` |
 | Global search | The module summaries closest to the question, more of them for broad questions | `services/retrieval.py` |
 
-Extracting the graph needs no LLM calls, so it's fast even for large repos. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
+Extracting the graph needs no LLM calls, so it's fast even for large repos. Because it comes from the syntax tree, Go receivers (`func (s *Server) Run()` → `Server.Run`), C++ out-of-line methods (`int Svc::helper()` → `Svc.helper`), Rust `impl` blocks and Kotlin, Swift, C# and Ruby classes all produce the same class → method structure as Python. Only the module summaries use the model, and `GRAPH_SUMMARY_LIMIT` caps how many are written (the rest keep a summary built from their files and symbols). With local models this stage adds roughly 5 to 15 seconds per module.
+
+## How code is chunked
+
+Retrieval can only return what chunking produced, so chunks follow the code's structure instead of fixed-size windows. Every file gets a language-independent *outline* (`services/syntax.py`): its functions, classes and methods with exact line spans, signatures and the calls inside them. Python uses the standard `ast` module. Other languages use [tree-sitter](https://tree-sitter.github.io/) grammars from [`tree-sitter-language-pack`](https://pypi.org/project/tree-sitter-language-pack/), so JavaScript, TypeScript, Go, Rust, Java, Kotlin, C, C++, C#, Ruby, PHP, Swift, Scala, Dart, Lua, Elixir, Haskell, Zig, Solidity and many more are all parsed properly.
+
+From the outline (following the split-then-merge idea of [cAST, Zhang et al., 2025](https://arxiv.org/abs/2506.15655)):
+
+- each function or class becomes one chunk, including its doc comment, decorators and annotations;
+- a class too big for one chunk becomes a header chunk (signature, docstring, fields) plus one chunk per method;
+- a function too big for one chunk is split into windows that break on blank lines;
+- module-level code between definitions (imports, constants) is grouped;
+- tiny neighbouring definitions of the same kind (one-line getters) share a chunk, so search doesn't see hundreds of two-line pieces.
+
+Each code chunk also carries a **context line**, its enclosing class and signature, for example `class Signer(SigningAlgorithm) › def sign(self, value)`. It is embedded and keyword-indexed with the chunk, so a piece of a long method still says what it belongs to. This is a cheap, LLM-free form of Anthropic's [contextual retrieval](https://www.anthropic.com/news/contextual-retrieval).
+
+The same outline builds the knowledge graph, so symbols, methods and call edges work in every parsed language. Markdown is split on headings, and config and data files use line windows. If a grammar can't be loaded (for example offline on first use), that file falls back to the previous declaration-keyword heuristics, so indexing never fails because of a parser.
+
+Grammars are downloaded once on first use (about 1 MB each) and cached. To fetch the common ones ahead of time, for example before going offline, run `python -m app.services.syntax --prefetch` from `backend/`. The Docker image does this at build time.
+
+## Conversations
+
+The model sees the last few messages (`HISTORY_TURNS`), but code search only sees the text it's given. A follow-up like "how is error handling done in *that*?" would search for error handling in general. So before searching, the model rewrites a follow-up into a standalone question using the conversation, for example "How is error handling done in the `WebSearchAgent` class in `app/agents/web_search.py`?". The rewrite and the user's own wording are searched together, which retrieves better than either alone, and the answer still responds to what was actually asked. The question card shows "Understood as …" whenever a question was rewritten.
+
+First questions are never rewritten. If the rewrite fails or looks wrong, the original question is used. The rewrite costs one short model call per follow-up; `REWRITE_FOLLOWUPS=false` turns it off.
 
 ## Deep mode (Agentic RAG)
 
@@ -73,14 +99,17 @@ backend/
       repo_url.py         GitHub URL validation + safe repo IDs
       cloning.py          Shallow clone into a self-cleaning temp dir
       scanner.py          Finds indexable files and detects their language
-      chunking.py         AST / boundary-aware chunking with line ranges
+      syntax.py           File outlines (definitions, spans, calls): Python ast + tree-sitter
+      chunking.py         Syntax-aware chunking with line ranges and context lines
       graph.py            Import resolution → file dependency graph
       knowledge_graph.py  GraphRAG: symbols, call graph, Louvain communities
       community_summaries.py  LLM titles/summaries for communities
-      llm.py              Embedder/Generator interfaces + Ollama and Gemini providers
+      llm.py              Embedder/Generator interfaces + Ollama, Gemini and OpenAI-compatible providers
+      conversation.py     Rewrites follow-up questions into standalone ones before retrieval
       vector_store.py     ChromaDB (cosine) persistence
       keyword_search.py   BM25 for code identifiers
       retrieval.py        Hybrid search + GraphRAG local and global search
+      reranker.py         Optional ONNX cross-encoder reranking (off by default)
       agent.py            Agentic RAG: tools and the research loop (Deep mode)
       generation.py       Prompt building + streamed answers
       registry.py         Persistent repo list and indexing status
@@ -189,7 +218,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `OLLAMA_TIMEOUT` | `600` | Seconds to wait for a local answer |
 | `OLLAMA_THINK` | unset | `false` turns off the reasoning pass of thinking models such as qwen3 (much faster on CPU); `true` forces it |
 | `GEMINI_API_KEY` | — | Use Gemini instead of local models |
-| `OPENAI_API_KEY` | — | Answer with an OpenAI-compatible API (OpenRouter, Groq, ...); embeddings stay on Ollama |
+| `OPENAI_API_KEY` | — | Answer with an OpenAI-compatible API (OpenRouter, Groq, ...); embeddings stay on Ollama. `OPENROUTER_API_KEY` works too |
 | `OPENAI_BASE_URL` | `https://openrouter.ai/api/v1` | The API's base URL |
 | `OPENAI_TIMEOUT` | `180` | Seconds to wait for an API answer |
 | `EMBEDDING_DIMENSIONS` | `768` | Gemini embedding size |
@@ -203,8 +232,11 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `SECONDARY_FILE_WEIGHT` | `0.5` | Down-weights tests, docs and examples unless the question is about them (`1.0` = off) |
 | `TYPE_FILE_WEIGHT` | `0.5` | Down-weights type definitions (`types/`, `*.d.ts`, `*.pyi`) unless the question is about types (`1.0` = off) |
 | `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
+| `RERANKER` | `none` | Cross-encoder that re-orders search results: `minilm`, `mxbai`, `jina` or `bge` (ONNX, downloaded on first use). Off because it lowered recall in the benchmark |
+| `REWRITE_FOLLOWUPS` | `true` | Rewrite follow-up questions into standalone ones before searching (see [Conversations](#conversations)) |
+| `HISTORY_TURNS` | `6` | Earlier messages the model sees |
 
-Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.
+Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically. Re-index repos indexed before syntax-aware chunking to get the new chunks, symbols and context lines; older indexes keep working until then.
 
 ### Troubleshooting
 
@@ -237,7 +269,7 @@ make eval-retrieval   # retrieval only, no LLM needed
 make eval             # retrieval + answers + LLM judge, with your configured models
 ```
 
-Current retrieval results (local MiniLM embeddings): file recall 64% with embeddings only, 84% with hybrid search + GraphRAG.
+Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only and 85% with hybrid search + GraphRAG (Hit@5 90%). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%. Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
 
 ## Development
 

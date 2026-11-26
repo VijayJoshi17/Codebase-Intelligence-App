@@ -66,6 +66,41 @@ terms. To add a dataset, copy one of the JSON files in `datasets/`, pin a tag, a
 
 ## Results so far
 
+### Syntax-aware chunking and rerankers, `nomic-embed-text`
+
+Retrieval only, with the real local embedding model (`--embedder provider`, Ollama
+`nomic-embed-text`). Before: line-pattern chunking for non-Python code. After: tree-sitter
+outlines for every language, with context lines (see "How code is chunked" in the main README).
+Reports: [`retrieval-nomic-before-tree-sitter.md`](reports/retrieval-nomic-before-tree-sitter.md),
+[`retrieval-nomic-tree-sitter.md`](reports/retrieval-nomic-tree-sitter.md).
+
+| `graphrag` (Fast mode retrieval) | File recall | Hit@5 | MRR | ky recall | itsdangerous recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before (line patterns) | 82% | 83% | 0.75 | 66% | 98% |
+| After (tree-sitter + context lines) | **85%** | **90%** | **0.76** | **72%** | 98% |
+
+The first tree-sitter run was *worse* (80% recall): helpers defined inside test callbacks
+(`test('...', t => { const fetch = () => ... })`) were treated as top-level functions, which cut
+ky's test files from 753 into 2,222 fragments that crowded out the source. Definitions are no
+longer collected inside anonymous functions or closures, and a regression test covers it.
+
+**Rerankers did not help.** On the same index, re-ordering the 25 fused candidates with a
+cross-encoder (`RERANKER=...`) lowered recall every time:
+
+| Reranker | File recall | Hit@5 | MRR | ky recall | Latency (CPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| none (default) | **85%** | **90%** | 0.76 | **72%** | 0.13 s |
+| `jina` (jina-reranker-v2, int8, trained with code) | 80% | 83% | **0.78** | 61% | 17.7 s |
+| `mxbai` (mxbai-rerank-xsmall, quantized) | 78% | 83% | 0.65 | 58% | 11.1 s |
+| `minilm` (ms-marco-MiniLM-L6) | 75% | 77% | 0.68 | 51% | 3.5 s |
+
+These models judge text relevance, so they favour the README, tests and type files that repeat
+the question's words over the implementation that answers it, undoing the down-weighting those
+files get. `jina` slightly improved the rank of the first hit but lost files overall. Latency was
+measured while Ollama shared the CPU, so it is pessimistic, but even several times faster none
+would be worth it. Reranking therefore stays off; the option remains for experiments with other
+models or repositories.
+
 ### Retrieval, local MiniLM embeddings
 
 From `make eval-retrieval`, which needs no Ollama or API key. The full report is in
