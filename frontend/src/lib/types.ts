@@ -79,11 +79,13 @@ export interface ChatMessage {
   pending?: boolean;
   /** A follow-up rewritten to stand alone ("that" resolved from the conversation), as it was searched. */
   rewrite?: string;
+  /** Code terms the model guessed and searched along with the question (query expansion). */
+  expansion?: string;
 }
 
 export type ChatEvent =
   | { type: "rewrite"; question: string }
-  | { type: "sources"; sources: Source[]; modules?: Module[] }
+  | { type: "sources"; sources: Source[]; modules?: Module[]; expansion?: string }
   | { type: "step"; step: AgentStep }
   | { type: "token"; text: string }
   | { type: "done" }

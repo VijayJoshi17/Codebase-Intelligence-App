@@ -66,6 +66,37 @@ terms. To add a dataset, copy one of the JSON files in `datasets/`, pin a tag, a
 
 ## Results so far
 
+### Locate questions: constants, name boost, query expansion
+
+Same setup, on the repo-map index. Reports:
+[`retrieval-nomic-query-expansion-llama3.2-3b.md`](reports/retrieval-nomic-query-expansion-llama3.2-3b.md).
+
+| `graphrag` (Fast mode retrieval) | File recall | Hit@5 | MRR | locate | explain | ky |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repo map | 88% | 90% | 0.76 | 71% | 89% | 77% |
+| + constants as symbols, "uses" edges, name boost | 88% | 90% | 0.76 | 71% | 89% | 77% |
+| + query expansion (`llama3.2:3b`) | **95%** | **97%** | **0.84** | **86%** | **96%** | **90%** |
+
+What happened along the way:
+
+- The two locate misses were vocabulary gaps. ky-01 ("default retry settings") is answered by
+  `const defaultRetryOptions = {...}`, which chunking had split into three pieces because an arrow
+  function inside the object was treated as a top-level function. Top-level constants are now
+  definitions kept whole, linked to the code that uses them. That is more correct, but on its own
+  it didn't change any score: "default" and "retry" are among ky's most common words, and the
+  constant still ranked 13th in keyword search even with its name counted three times.
+- The first version also made every top-level `const` in ky's type tests (`test-d/`) its own tiny
+  chunk (59 to 121 chunks), and BM25's preference for short documents let them crowd out code
+  (recall 88% to 85%). Constants in tests, docs and examples now stay part of the surrounding code.
+- Query expansion closed most of the gap. With hand-written terms the expected files ranked 1st and
+  3rd; with real guesses from a 3B model, ky-01, ky-02 and ky-12 found their files. ky-07
+  ("shortcut methods like ky.get") is still missed: the model's terms were too generic to reach
+  `createInstance`'s loop over `requestMethods`. A few questions found the same files with the best
+  one ranked lower.
+- The `hybrid` row of the report doesn't change because that system calls plain search, which
+  doesn't expand; expansion applies to Fast mode's retrieval (`graphrag`) and the agent's first
+  search. Latency rose from about 0.1 s to 8 s per question with the 3B model on CPU.
+
 ### Repo map, `nomic-embed-text`
 
 Same setup as below, after adding the repo map (central files' code and a ranked outline for

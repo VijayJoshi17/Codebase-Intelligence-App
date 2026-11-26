@@ -23,6 +23,8 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
+from app.services.paths import is_secondary_path
+
 log = logging.getLogger(__name__)
 
 
@@ -30,12 +32,13 @@ log = logging.getLogger(__name__)
 class Definition:
     name: str
     qualname: str  # "Class.method" for methods, otherwise the name
-    kind: str  # function | class | method
+    kind: str  # function | class | method | constant
     start_line: int  # 1-based, inclusive; includes leading doc comments, decorators, annotations
     end_line: int  # 1-based, inclusive
     signature: str = ""  # first line(s) of the declaration, e.g. "def sign(self, value: bytes) -> bytes:"
     children: list[Definition] = field(default_factory=list)  # methods of a class
     calls: list[str] = field(default_factory=list)  # names called inside the definition (in order)
+    uses: list[str] = field(default_factory=list)  # other names it reads (to link the constants it uses)
 
     def walk(self):
         yield self
@@ -122,6 +125,21 @@ def _py_calls(node: ast.AST) -> list[str]:
     return names
 
 
+def _py_uses(node: ast.AST) -> list[str]:
+    return sorted({n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)})
+
+
+def _py_constant(node: ast.AST) -> str | None:
+    """The name of a module-level ``NAME = value`` / ``NAME: T = value`` (not a lambda)."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        target, value = node.targets[0], node.value
+    elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+        target, value = node.target, node.value
+    else:
+        return None
+    return None if isinstance(value, ast.Lambda) else target.id
+
+
 def _py_signature(lines: list[str], node: ast.AST) -> str:
     first = node.lineno - 1
     body_start = node.body[0].lineno - 1 if getattr(node, "body", None) else first + 1
@@ -137,6 +155,23 @@ def _python_outline(content: str) -> list[Definition] | None:
     lines = content.splitlines()
     out: list[Definition] = []
     for node in tree.body:
+        constant = _py_constant(node)
+        if constant:
+            first = lines[node.lineno - 1].strip()
+            signature = first.split("=", 1)[0].strip() if "=" in first else first
+            out.append(
+                Definition(
+                    constant,
+                    constant,
+                    "constant",
+                    node.lineno,
+                    node.end_lineno or node.lineno,
+                    signature[:240],
+                    calls=_py_calls(node),
+                    uses=_py_uses(node.value),
+                )
+            )
+            continue
         if not isinstance(node, _PY_DEFS):
             continue
         start, end = _py_span(node)
@@ -154,6 +189,7 @@ def _python_outline(content: str) -> list[Definition] | None:
                             c_end,
                             _py_signature(lines, child),
                             calls=_py_calls(child),
+                            uses=_py_uses(child),
                         )
                     )
             cls.calls = [name for child in cls.children for name in child.calls]
@@ -161,7 +197,14 @@ def _python_outline(content: str) -> list[Definition] | None:
         else:
             out.append(
                 Definition(
-                    node.name, node.name, "function", start, end, _py_signature(lines, node), calls=_py_calls(node)
+                    node.name,
+                    node.name,
+                    "function",
+                    start,
+                    end,
+                    _py_signature(lines, node),
+                    calls=_py_calls(node),
+                    uses=_py_uses(node),
                 )
             )
     return out
@@ -227,6 +270,17 @@ _FUNCTION_TYPES = {
 }
 # Anonymous functions that are named by the variable or property they are assigned to.
 _LAMBDA_TYPES = {"arrow_function", "function_expression", "function", "generator_function", "lambda_expression"}
+# Top-level declarations that can define constants: JS/TS `const`/`let`/`var`, rust `const`/`static`,
+# go `const`/`var` blocks. Their specs are the individual `name = value` parts.
+_CONSTANT_DECLS = {
+    "lexical_declaration",
+    "variable_declaration",
+    "const_item",
+    "static_item",
+    "const_declaration",
+    "var_declaration",
+}
+_CONSTANT_SPECS = {"variable_declarator", "const_spec", "var_spec"}
 _ASSIGN_TYPES = {"variable_declarator", "pair", "assignment_expression", "public_field_definition", "field_definition"}
 # Code blocks that are never containers of top-level definitions (closures, go func literals,
 # lambdas, ruby/kotlin blocks passed to calls).
@@ -411,6 +465,20 @@ def _start_row(node) -> int:
 
 
 # "#" alone is not a comment marker: JS private members (`#retry()`) and Rust attributes start with it.
+def _constant_signature(source: bytes, node) -> str:
+    """`export const defaultRetryOptions: InternalRetryOptions` (the declaration up to `=`)."""
+    text = source[node.start_byte : min(node.end_byte, node.start_byte + 600)].decode("utf-8", errors="replace")
+    head = text.split("=", 1)[0] if "=" in text else text.splitlines()[0]
+    return " ".join(head.split()).rstrip(":").strip()[:240]
+
+
+def _uses_in(node, own_name: str) -> list[str]:
+    """Plain identifiers read inside ``node`` (to link the top-level constants it uses)."""
+    names = {_text(n) for n in _descendants(node) if n.type == "identifier"}
+    names.discard(own_name)
+    return sorted(names)
+
+
 _COMMENT_PREFIXES = ("//", "/*", "*", "# ", "#!", "--", ";;")
 
 
@@ -468,7 +536,41 @@ def _tree_sitter_outline(content: str, lang: str) -> list[Definition] | None:
         start = _start_row(node)
         qual = f"{owner}.{name}" if owner else name
         calls = [n for _, n in _calls_in(node) if n != name]
-        return Definition(name, qual, kind, start + 1, node.end_point[0] + 1, _signature(source, node), calls=calls)
+        signature = _constant_signature(source, node) if kind == "constant" else _signature(source, node)
+        return Definition(
+            name, qual, kind, start + 1, node.end_point[0] + 1, signature, calls=calls, uses=_uses_in(node, name)
+        )
+
+    def constants(node) -> bool:
+        """Top-level `const NAME = value` and friends. Returns False if ``node`` isn't one."""
+        if node.type not in _CONSTANT_DECLS:
+            return False
+        if node.type in {"const_item", "static_item"}:  # rust: the item is the definition
+            name = _last_name(node.child_by_field_name("name")) if node.child_by_field_name("name") else None
+            if name:
+                out.append(make(node, name, "constant", None))
+            return True
+        specs = [c for c in node.named_children if c.type in _CONSTANT_SPECS]
+        for spec in specs:
+            target = spec.child_by_field_name("name")
+            value = spec.child_by_field_name("value")
+            if (
+                target is None
+                or value is None
+                or target.type not in _NAME_TYPES
+                and not target.type.endswith("identifier")
+            ):
+                continue  # destructuring, or a declaration without a value
+            inner = value.named_children[0] if value.type == "expression_list" and value.named_children else value
+            if inner.type in _LAMBDA_TYPES:
+                visit(spec, None)  # `const f = () => ...`: a function, found as before
+                continue
+            span = node if len(specs) == 1 else spec
+            if inner.type == "func_literal":  # go: `var handler = func(...) {...}`
+                out.append(make(span, _text(target), "function", None))
+            else:
+                out.append(make(span, _text(target), "constant", None))
+        return True
 
     def visit(node, owner: Definition | None) -> None:
         for child in node.named_children:
@@ -516,6 +618,8 @@ def _tree_sitter_outline(content: str, lang: str) -> list[Definition] | None:
                         definition = make(child, name, "function", None)
                         out.append(definition)
                 continue
+            if owner is None and constants(child):
+                continue
             # Not a definition: look inside (export wrappers, namespaces, class bodies, declarations),
             # but never inside an anonymous function: `test('...', () => { const helper = ... })`
             # is test code, and its local helpers are not top-level definitions.
@@ -541,11 +645,17 @@ def _tree_sitter_outline(content: str, lang: str) -> list[Definition] | None:
 def outline(path: str, language: str, content: str) -> list[Definition] | None:
     """Top-level definitions of a file (classes carry their methods), or None if it can't be parsed."""
     if language == "python" or path.endswith((".py", ".pyi")):
-        return _python_outline(content)
-    lang = tree_sitter_language(path)
-    if lang is None:
-        return None
-    return _tree_sitter_outline(content, lang)
+        defs = _python_outline(content)
+    else:
+        lang = tree_sitter_language(path)
+        if lang is None:
+            return None
+        defs = _tree_sitter_outline(content, lang)
+    if defs is not None and is_secondary_path(path):
+        # Top-level values in tests, docs and examples are fixtures, not definitions anyone looks
+        # for; as separate tiny chunks they'd crowd out real code in keyword search.
+        defs = [d for d in defs if d.kind != "constant"]
+    return defs
 
 
 def prefetch(languages: list[str] | None = None) -> int:

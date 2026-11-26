@@ -131,12 +131,12 @@ class KnowledgeGraph:
 # ---------------------------------------------------------------------------
 
 
-def _outline_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]] | None:
+def _outline_symbols(file: SourceFile) -> list[tuple[Symbol, list[str], list[str]]] | None:
     """Symbols and their calls from the file's syntax outline (Python ast or tree-sitter)."""
     defs = outline(file.path, file.language, file.content)
     if defs is None:
         return None
-    found: list[tuple[Symbol, list[str]]] = []
+    found: list[tuple[Symbol, list[str], list[str]]] = []
     for top in defs:
         for d in top.walk():
             symbol = Symbol(
@@ -149,7 +149,7 @@ def _outline_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]] | None:
                 d.end_line,
                 signature=d.signature,
             )
-            found.append((symbol, d.calls))
+            found.append((symbol, d.calls, d.uses))
     return found
 
 
@@ -196,7 +196,7 @@ _CODE_LANGUAGES = {
 }
 
 
-def _generic_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]]:
+def _generic_symbols(file: SourceFile) -> list[tuple[Symbol, list[str], list[str]]]:
     lines = file.content.splitlines()
     starts: list[tuple[int, str, str]] = []
     for idx, line in enumerate(lines):
@@ -221,7 +221,9 @@ def _generic_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]]:
         body = "\n".join(lines[idx:end])
         called = [a or b for a, b in _CALL_RE.findall(body)]
         called = [c for c in called if c != name and c not in _NOT_CALLS]
-        found.append((Symbol(f"{file.path}::{name}", name, name, kind, file.path, idx + 1, max(idx + 1, end)), called))
+        found.append(
+            (Symbol(f"{file.path}::{name}", name, name, kind, file.path, idx + 1, max(idx + 1, end)), called, [])
+        )
     return found
 
 
@@ -282,7 +284,7 @@ _AMBIGUOUS = {
 
 
 def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_graph: Graph) -> KnowledgeGraph:
-    extracted: list[tuple[Symbol, list[str]]] = []
+    extracted: list[tuple[Symbol, list[str], list[str]]] = []
     for file in files:
         from_outline = _outline_symbols(file)
         if from_outline is not None:
@@ -293,7 +295,7 @@ def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_gra
     # A name defined more than once (typing.overload stubs, conditional definitions) keeps its
     # longest definition, which is the real implementation rather than a one-line stub.
     symbols: dict[str, Symbol] = {}
-    for sym, _ in extracted:
+    for sym, _calls, _uses in extracted:
         current = symbols.get(sym.id)
         if current is None or (sym.end_line - sym.start_line) > (current.end_line - current.start_line):
             symbols[sym.id] = sym
@@ -340,12 +342,19 @@ def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_gra
 
     calls: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for sym, called in extracted:
+    for sym, called, used in extracted:
         if sym.kind == "class":
             continue  # a class's calls are attributed to its methods
         for name in called:
             target = resolve(sym, name)
             if target and (sym.id, target.id) not in seen:
+                seen.add((sym.id, target.id))
+                calls.append((sym.id, target.id))
+        # "Uses" edges to top-level constants (`defaultRetryOptions`, `requestMethods`), so search
+        # can go from a constant to the code that uses it and back. Stored with the calls.
+        for name in used:
+            target = resolve(sym, name)
+            if target and target.kind == "constant" and (sym.id, target.id) not in seen:
                 seen.add((sym.id, target.id))
                 calls.append((sym.id, target.id))
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
 
 from app.core.config import Settings
@@ -22,6 +23,7 @@ from app.services.keyword_search import BM25Index
 from app.services.knowledge_graph import Community, KnowledgeGraph, KnowledgeGraphStore, Symbol, cosine
 from app.services.llm import Embedder
 from app.services.paths import is_secondary_path, is_type_path, path_weight  # noqa: F401 - re-exported
+from app.services.query_expansion import QueryExpander
 from app.services.repo_map import central_files, ensure_ranked, key_symbol, render_repo_map
 from app.services.reranker import get_reranker, rerank_text, weight_bonus
 from app.services.vector_store import StoredChunk, VectorStore
@@ -53,6 +55,7 @@ class Retrieval:
     communities: list[Community] = field(default_factory=list)
     relations: list[str] = field(default_factory=list)  # "a calls b" lines between retrieved symbols
     repo_map: str | None = None  # outline of the most central files, for broad questions
+    expansion: str | None = None  # code terms searched along with the question (EXPAND_QUERIES)
 
 
 def is_broad_question(question: str) -> bool:
@@ -80,6 +83,18 @@ def linked_symbols(question: str, kg: KnowledgeGraph) -> list[Symbol]:
     return list(found.values())
 
 
+# A match on a definition's name is stronger evidence than one in its body or comments
+# ("default retry settings" -> `defaultRetryOptions`), so the name counts this many times.
+SYMBOL_BOOST = 3
+
+
+def _keyword_text(chunk: StoredChunk) -> str:
+    """What BM25 indexes for a chunk: path, the symbol's name (boosted), context line and code."""
+    code = chunk.kind in {"function", "class", "method", "constant"}  # not Markdown headings
+    name = chunk.symbol.rsplit(".", 1)[-1] if chunk.symbol and code else ""
+    return f"{chunk.path} {' '.join([name] * SYMBOL_BOOST)} {chunk.symbol or ''} {chunk.context or ''} {chunk.text}"
+
+
 class _KeywordCache:
     def __init__(self, store: VectorStore):
         self.store = store
@@ -94,9 +109,7 @@ class _KeywordCache:
                 return entry[1], entry[2]
         chunks = self.store.all_chunks(repo_id)
         by_id = {c.id: c for c in chunks}
-        index = BM25Index(
-            [c.id for c in chunks], [f"{c.path} {c.symbol or ''} {c.context or ''} {c.text}" for c in chunks]
-        )
+        index = BM25Index([c.id for c in chunks], [_keyword_text(c) for c in chunks])
         with self._lock:
             self._entries[repo_id] = (count, index, by_id)
         return index, by_id
@@ -114,12 +127,14 @@ class Retriever:
         graphs: GraphStore,
         embedder: Embedder,
         knowledge: KnowledgeGraphStore | None = None,
+        expander: QueryExpander | None = None,
     ):
         self.settings = settings
         self.store = store
         self.graphs = graphs
         self.embedder = embedder
         self.knowledge = knowledge
+        self.expander = expander  # used when settings.expand_queries is on
         self.keyword_cache = _KeywordCache(store)
 
     def invalidate(self, repo_id: str) -> None:
@@ -127,12 +142,14 @@ class Retriever:
 
     # ------------------------------------------------------------------
     def retrieve(self, repo_id: str, question: str) -> Retrieval:
-        query_embedding = self.embedder.embed_query(question)
         bm25, by_id = self.keyword_cache.get(repo_id)
-        hits = self._hybrid(repo_id, question, query_embedding, bm25, by_id)
+        expansion = self._expansion(question, by_id)
+        search_text = f"{question}\n{expansion}" if expansion else question
+        query_embedding = self.embedder.embed_query(search_text)
+        hits = self._hybrid(repo_id, question, query_embedding, bm25, by_id, search_text=search_text)
         kg = self.knowledge.load(repo_id) if self.knowledge else None
 
-        result = Retrieval(chunks=list(hits))
+        result = Retrieval(chunks=list(hits), expansion=expansion or None)
         if kg:
             result.chunks.extend(self._local_graph(question, kg, hits, by_id))
             if is_broad_question(question):
@@ -151,12 +168,22 @@ class Retriever:
         return self.keyword_cache.get(repo_id)[1]
 
     # -- 1. hybrid search ------------------------------------------------
+    def _expansion(self, question: str, by_id: dict) -> str:
+        """Likely code terms for the question (``EXPAND_QUERIES``), or "" when off or failed."""
+        if not (self.settings.expand_queries and self.expander):
+            return ""
+        languages = Counter(c.language for c in by_id.values() if c.kind not in {"section", "code"})
+        hint = languages.most_common(1)[0][0] if languages else ""
+        return self.expander.expand(question, hint)
+
     def _hybrid(
-        self, repo_id, question, query_embedding, bm25, by_id, limit: int | None = None
+        self, repo_id, question, query_embedding, bm25, by_id, limit: int | None = None, search_text: str | None = None
     ) -> list[RetrievedChunk]:
+        """``search_text`` is what keyword search looks for (the question plus any expansion); the
+        question alone decides down-weighting, so an expansion term like "test" can't change it."""
         pool = self.settings.candidate_pool
         semantic = self.store.query(repo_id, query_embedding, pool)
-        keyword = bm25.search(question, pool)
+        keyword = bm25.search(search_text or question, pool)
 
         fused: dict[str, float] = {}
         for rank, (chunk, _sim) in enumerate(semantic):
@@ -272,11 +299,14 @@ class Retriever:
             for callee in kg.callees(seed.id):
                 if callee not in seen_neighbours:
                     seen_neighbours.add(callee)
-                    neighbours.append((rank, kg.symbols[callee], f"called by {seed.qualname}"))
+                    target = kg.symbols[callee]
+                    verb = "used by" if target.kind == "constant" else "called by"
+                    neighbours.append((rank, target, f"{verb} {seed.qualname}"))
             for caller in kg.callers(seed.id):
                 if caller not in seen_neighbours:
                     seen_neighbours.add(caller)
-                    neighbours.append((rank, kg.symbols[caller], f"calls {seed.qualname}"))
+                    verb = "uses" if seed.kind == "constant" else "calls"
+                    neighbours.append((rank, kg.symbols[caller], f"{verb} {seed.qualname}"))
         for _rank, sym, note in sorted(neighbours, key=lambda item: item[0]):
             if add(sym, note):
                 break
@@ -309,12 +339,19 @@ class Retriever:
                 present[sym.id] = sym
         lines = []
         for sym_id, sym in present.items():
-            callees = [kg.symbols[c] for c in kg.callees(sym_id)][:6]
-            callers = [kg.symbols[c] for c in kg.callers(sym_id)][:6]
+            targets = [kg.symbols[c] for c in kg.callees(sym_id)]
+            sources = [kg.symbols[c] for c in kg.callers(sym_id)]
+            # Edges to constants are "uses", not calls.
+            callees = [t for t in targets if t.kind != "constant"][:6]
+            used = [t for t in targets if t.kind == "constant"][:6]
             if callees:
                 lines.append(f"{sym.qualname} ({sym.path}) calls: {', '.join(c.qualname for c in callees)}")
-            if callers:
-                lines.append(f"{sym.qualname} ({sym.path}) is called by: {', '.join(c.qualname for c in callers)}")
+            if used:
+                lines.append(f"{sym.qualname} ({sym.path}) uses: {', '.join(c.qualname for c in used)}")
+            if sources and sym.kind == "constant":
+                lines.append(f"{sym.qualname} ({sym.path}) is used by: {', '.join(c.qualname for c in sources[:6])}")
+            elif sources:
+                lines.append(f"{sym.qualname} ({sym.path}) is called by: {', '.join(c.qualname for c in sources[:6])}")
         return lines[:limit]
 
     # -- 4. import neighbours --------------------------------------------
