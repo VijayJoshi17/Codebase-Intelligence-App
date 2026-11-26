@@ -114,6 +114,20 @@ def test_summaries_are_generated_embedded_and_fall_back_on_errors(kg):
         ("Title: Token signing\nSummary: Signs tokens.\nUses HMAC.", ("Token signing", "Signs tokens. Uses HMAC.")),
         ("**Title:** Web views.\n**Summary:** Renders pages.", ("Web views", "Renders pages.")),
         ("I think this module signs tokens.", None),
+        (
+            # Real qwen2.5-coder:3b output: the summary echoed the prompt's connection list.
+            "Title: Signer and Timed Signer Classes\nSummary: Defines classes for signing data. Used by Serializer. "
+            "Connections to the rest of the repository: - Signer.sign calls want_bytes (src/itsdangerous/encoding.py)",
+            ("Signer and Timed Signer Classes", "Defines classes for signing data. Used by Serializer."),
+        ),
+        (
+            "Title: Web\nSummary: One. Two. Three. Four. Five.\n\nExtra paragraph.\n- bullet",
+            ("Web", "One. Two. Three. Four."),
+        ),
+        (
+            "Title: Config\nSummary: Reads settings from version 2.0 files.",
+            ("Config", "Reads settings from version 2.0 files."),
+        ),
     ],
 )
 def test_parse_summary(reply, expected):

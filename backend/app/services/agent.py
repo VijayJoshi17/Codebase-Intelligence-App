@@ -11,8 +11,10 @@ it directly. Others fall back to a small JSON protocol over plain text generatio
 
 from __future__ import annotations
 
+import difflib
 import json
 import logging
+import posixpath
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -29,6 +31,8 @@ log = logging.getLogger(__name__)
 
 MAX_READ_LINES = 160
 MAX_EVIDENCE = 16
+# The agent starts from the same GraphRAG search Fast mode uses, so it never has less to go on.
+SEED_RESULTS = 6
 
 AGENT_SYSTEM = """You are researching the GitHub repository "{repo}" to answer the user's question. You cannot see the code until you use the tools.
 
@@ -39,7 +43,7 @@ How to work:
 - Read code before relying on it. Follow calls with get_callees or get_callers when the answer depends on what happens next.
 - Use at most {max_steps} tool calls in total, then answer. Stop as soon as you can answer.
 
-When you answer, do not call a tool. Reply in Markdown, cite code as `path/to/file.ext:START-END` using the line numbers you read, and state only what the code you read shows."""
+When you answer, do not call a tool. Reply in Markdown, cite code as `path/to/file.ext:START-END` using the line numbers you read, and state only what the code you read shows. Explain in your own words: never copy tool results into the answer or write tool markup such as <tool_response>."""
 
 JSON_PROTOCOL = """
 
@@ -177,6 +181,16 @@ class CodeTools:
             return path
         return next((p for p in known if p.endswith("/" + path)), None)
 
+    def _similar_paths(self, path: str, limit: int = 3) -> list[str]:
+        """Close matches for a mistyped path, by full path and by file name."""
+        known = list(self.graph.keys())
+        by_name = {}
+        for p in known:
+            by_name.setdefault(posixpath.basename(p).lower(), p)
+        names = difflib.get_close_matches(posixpath.basename(path).lower(), list(by_name), n=limit, cutoff=0.6)
+        full = difflib.get_close_matches(path, known, n=limit, cutoff=0.5)
+        return list(dict.fromkeys([*full, *(by_name[n] for n in names)]))[:limit]
+
     def _symbols(self, name: str, limit: int = 8) -> list[Symbol]:
         if not self.kg:
             return []
@@ -264,9 +278,11 @@ class CodeTools:
     ) -> tuple[str, Step]:
         resolved = self._resolve_path(path)
         if not resolved:
-            return f"No indexed file '{path}'. Use list_files or search_code.", Step(
-                index, "read_code", f"Tried to read {path}", "not found", error=True
+            hint = self._similar_paths(path)
+            text = f"No indexed file '{path}'." + (
+                f" Did you mean: {', '.join(hint)}?" if hint else " Use list_files or search_code."
             )
+            return text, Step(index, "read_code", f"Tried to read {path}", "not found", error=True)
         start = int(start_line) if start_line is not None else None
         end = int(end_line) if end_line is not None else None
         text, location = self._read_range(resolved, start, end, "read")
@@ -314,7 +330,8 @@ class CodeTools:
 
     def _tool_list_files(self, index: int, folder: str = "", **_) -> tuple[str, Step]:
         prefix = folder.strip().strip("/")
-        paths = sorted(p for p in self.graph if not prefix or p.startswith(prefix + "/") or p == prefix)
+        # Match the folder anywhere in the path, so "itsdangerous" finds "src/itsdangerous/...".
+        paths = sorted(p for p in self.graph if not prefix or f"/{prefix}/" in f"/{p}" or p == prefix)
         text = "\n".join(paths[:80]) + (f"\n... and {len(paths) - 80} more" if len(paths) > 80 else "")
         return text or f"No files under '{folder}'.", Step(
             index, "list_files", f"Listed files{f' in {prefix}' if prefix else ''}", f"{len(paths)} files"
@@ -328,6 +345,58 @@ class CodeTools:
 _JSON_RE = re.compile(r"\{.*\}", re.S)
 
 
+_TOOL_NAMES = {t.name for t in TOOLS}
+
+
+def _clean_args(raw: object) -> dict:
+    """Arguments as small models write them: a dict, a JSON string, or values wrapped like
+    {"type": "string", "value": "x"} (copied from the schema)."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    cleaned = {}
+    for key, value in raw.items():
+        if isinstance(value, dict) and "value" in value:
+            value = value["value"]
+        cleaned[key] = value
+    return cleaned
+
+
+def _json_objects(text: str) -> Iterator[dict]:
+    decoder = json.JSONDecoder()
+    index = text.find("{")
+    while index != -1:
+        try:
+            value, end = decoder.raw_decode(text, index)
+        except ValueError:
+            index = text.find("{", index + 1)
+            continue
+        if isinstance(value, dict):
+            yield value
+        index = text.find("{", end)
+
+
+def tool_calls_in_text(text: str) -> list[ToolCall]:
+    """Tool calls a model wrote as JSON text instead of using native tool calling.
+
+    Small local models (e.g. qwen2.5-coder:3b) often reply with
+    ``{"name": "find_symbol", "arguments": {...}}`` in the message content. Only objects that
+    name one of the agent's tools count, so ordinary answers are never mistaken for calls.
+    """
+    calls = []
+    for obj in _json_objects(text):
+        target = obj.get("function") if isinstance(obj.get("function"), dict) else obj
+        name = target.get("name") or target.get("tool")
+        if isinstance(name, str) and name in _TOOL_NAMES:
+            args = target.get("arguments", target.get("args", target.get("parameters", {})))
+            calls.append(ToolCall(f"text_{len(calls)}", name, _clean_args(args)))
+    return calls
+
+
 def parse_json_action(text: str) -> AgentReply:
     """Parse a reply of the JSON protocol. Anything unparsable counts as a final answer."""
     match = _JSON_RE.search(text)
@@ -338,11 +407,30 @@ def parse_json_action(text: str) -> AgentReply:
             data = None
         if isinstance(data, dict):
             if data.get("tool"):
-                args = data.get("args") if isinstance(data.get("args"), dict) else {}
-                return AgentReply("", [ToolCall("json_0", str(data["tool"]), args)])
+                return AgentReply("", [ToolCall("json_0", str(data["tool"]), _clean_args(data.get("args", {})))])
             if isinstance(data.get("answer"), str):
                 return AgentReply(data["answer"], [])
+    calls = tool_calls_in_text(text)
+    if calls:
+        return AgentReply("", calls[:1])
     return AgentReply(text.strip(), [])
+
+
+_CITATION_RE = re.compile(r"[\w./-]+\.\w+:\d+")
+_TOOL_MARKUP_RE = re.compile(r"</?tool_(response|call|result)>|<\|im_start\|>|^\s*\[?Result of \w+", re.I | re.M)
+
+
+def usable_answer(text: str, has_evidence: bool) -> bool:
+    """Whether the agent's own final text can be shown as the answer.
+
+    Small models sometimes imitate tool output (e.g. ``<tool_response>`` with pasted code) or
+    answer without citing anything they read. Those answers are rewritten from the evidence.
+    """
+    if not text.strip():
+        return False
+    if _TOOL_MARKUP_RE.search(text) or tool_calls_in_text(text):
+        return False
+    return not has_evidence or bool(_CITATION_RE.search(text))
 
 
 def _chunks(text: str) -> Iterator[str]:
@@ -397,7 +485,32 @@ class Agent:
                 + "\n".join(f"{t.role.capitalize()}: {t.content[:600]}" for t in earlier)
                 + "\n\n"
             )
-        messages = [AgentMessage("user", f"{context}Question: {question}")]
+        # Start from Fast mode's GraphRAG search. Small models in particular pick worse first
+        # steps than the index does; seeding means Deep mode never has less evidence than Fast.
+        initial = self.retriever.retrieve(repo_id, question)
+        seed = initial.chunks[:SEED_RESULTS]
+        for item in seed:
+            tools.evidence[item.chunk.id] = item
+        for community in initial.communities:
+            tools.modules[community.id] = community
+        yield {
+            "type": "step",
+            "step": Step(0, "retrieve", "Searched the index", f"{len(seed)} results").to_dict(),
+        }
+        previews = []
+        for item in seed:
+            c = item.chunk
+            body = "\n".join(f"      {line}" for line in c.text.splitlines()[:8])
+            previews.append(f"- {c.path}:{c.start_line}-{c.end_line}{f' ({c.symbol})' if c.symbol else ''}\n{body}")
+        found = "\n".join(previews) or "(nothing)"
+        messages = [
+            AgentMessage(
+                "user",
+                f"{context}Question: {question}\n\n"
+                f"A search of the index already found these excerpts. Read further with the tools only if they "
+                f"are not enough to answer:\n{found}",
+            )
+        ]
 
         native = callable(getattr(self.generator, "chat_tools", None))
         answer, calls_made, rounds = "", 0, 0
@@ -411,6 +524,10 @@ class Agent:
                 log.info("Model has no native tool calling; using the JSON protocol")
                 native = False
                 continue
+            if not reply.tool_calls and native:
+                recovered = tool_calls_in_text(reply.text)
+                if recovered:
+                    reply = AgentReply("", recovered)
             if not reply.tool_calls:
                 answer = reply.text
                 break
@@ -422,21 +539,16 @@ class Agent:
                 yield {"type": "step", "step": step.to_dict()}
                 messages.append(AgentMessage("tool", result, tool_name=call.name, tool_call_id=call.id))
 
-        # An answer with no research behind it isn't grounded: search once, then write it.
-        if calls_made == 0:
-            calls_made += 1
-            _result, step = tools.run("search_code", {"query": question}, calls_made)
-            yield {"type": "step", "step": step.to_dict()}
-            answer = ""
-
-        evidence = list(tools.evidence.values())[-MAX_EVIDENCE:]
-        evidence.reverse()  # most recently read first
+        # What the agent found itself comes first (most recent first), then the remaining seed results.
+        found_by_agent = [v for v in tools.evidence.values() if v.match == "agent"][::-1]
+        rest_of_seed = [tools.evidence[i.chunk.id] for i in seed if tools.evidence[i.chunk.id].match != "agent"]
+        evidence = found_by_agent[: MAX_EVIDENCE - len(rest_of_seed)] + rest_of_seed
         retrieval = Retrieval(chunks=evidence, communities=list(tools.modules.values()))
         if kg:
             retrieval.relations = self.retriever.relations(kg, evidence)
         yield {"type": "sources", "retrieval": retrieval}
 
-        if answer.strip():
+        if usable_answer(answer, bool(evidence)):
             for piece in _chunks(answer):
                 yield {"type": "token", "text": piece}
             return

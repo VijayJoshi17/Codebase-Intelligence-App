@@ -4,6 +4,7 @@ import type { Citation } from "../lib/highlight";
 import type { AgentStep } from "../lib/types";
 
 const ICONS: Record<string, LucideIcon> = {
+  retrieve: Search,
   search_code: Search,
   find_symbol: Braces,
   read_symbol: FileText,
