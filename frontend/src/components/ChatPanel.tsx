@@ -126,7 +126,7 @@ export function ChatPanel({ repo }: { repo: Repo }) {
                         )}
                         {answer.content ? (
                           <div className={answer.pending ? "streaming" : undefined}>
-                            <Markdown text={answer.content} onCite={(citation) => setPeek({ citation, message: answer })} />
+                            <Markdown text={answer.content} sources={answer.sources} onCite={(citation) => setPeek({ citation, message: answer })} />
                           </div>
                         ) : (
                           answer.pending &&

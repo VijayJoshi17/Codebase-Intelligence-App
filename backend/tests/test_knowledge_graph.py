@@ -114,6 +114,20 @@ def test_summaries_are_generated_embedded_and_fall_back_on_errors(kg):
         ("Title: Token signing\nSummary: Signs tokens.\nUses HMAC.", ("Token signing", "Signs tokens. Uses HMAC.")),
         ("**Title:** Web views.\n**Summary:** Renders pages.", ("Web views", "Renders pages.")),
         ("I think this module signs tokens.", None),
+        (
+            # Real qwen2.5-coder:3b output: the summary echoed the prompt's connection list.
+            "Title: Signer and Timed Signer Classes\nSummary: Defines classes for signing data. Used by Serializer. "
+            "Connections to the rest of the repository: - Signer.sign calls want_bytes (src/itsdangerous/encoding.py)",
+            ("Signer and Timed Signer Classes", "Defines classes for signing data. Used by Serializer."),
+        ),
+        (
+            "Title: Web\nSummary: One. Two. Three. Four. Five.\n\nExtra paragraph.\n- bullet",
+            ("Web", "One. Two. Three. Four."),
+        ),
+        (
+            "Title: Config\nSummary: Reads settings from version 2.0 files.",
+            ("Config", "Reads settings from version 2.0 files."),
+        ),
     ],
 )
 def test_parse_summary(reply, expected):
@@ -197,6 +211,35 @@ def test_secondary_paths(path, secondary):
     from app.services.retrieval import is_secondary_path
 
     assert is_secondary_path(path) is secondary
+
+
+@pytest.mark.parametrize(
+    "path,is_types",
+    [
+        ("source/types/retry.ts", True),
+        ("src/typings/index.d.ts", True),
+        ("lib/api.d.ts", True),
+        ("pkg/client.pyi", True),
+        ("src/types.ts", True),
+        ("source/core/Ky.ts", False),
+        ("src/prototypes.py", False),
+        ("source/utils/normalize.ts", False),
+    ],
+)
+def test_type_paths(path, is_types):
+    from app.services.retrieval import is_type_path
+
+    assert is_type_path(path) is is_types
+
+
+def test_path_weight_respects_what_the_question_asks_about():
+    from app.services.retrieval import path_weight
+
+    assert path_weight("source/types/retry.ts", "How is the retry delay calculated?", 0.5, 0.5) == 0.5
+    assert path_weight("source/types/retry.ts", "What type does the retry option accept?", 0.5, 0.5) == 1.0
+    assert path_weight("test/types/retry.ts", "How is the retry delay calculated?", 0.5, 0.5) == 0.25
+    assert path_weight("source/core/Ky.ts", "How is the retry delay calculated?", 0.5, 0.5) == 1.0
+    assert path_weight("source/types/retry.ts", "How is the retry delay calculated?", 0.5, 1.0) == 1.0
 
 
 def test_tests_and_docs_are_down_weighted_unless_asked_for(settings, tmp_path):

@@ -21,6 +21,11 @@ Use only the information given. Do not invent behaviour."""
 MAX_CONTEXT_CHARS = 6000
 # Tolerates Markdown decoration models like to add, e.g. "**Title:** Token signing".
 _TITLE_RE = re.compile(r"^[\s*#]*title[\s*]*:[\s*]*(.+)$", re.I | re.M)
+_END_OF_SUMMARY_RE = re.compile(
+    r"\n\s*\n|\n\s*(?:[-*•]|#|\d+\.)\s|\s*\bConnections to the rest of the repository\b", re.I
+)
+# A sentence ends at . ! or ? followed by whitespace or the end, so "version 2.0" stays whole.
+_SENTENCE_RE = re.compile(r"(?:[^.!?]|[.!?](?!\s|$))+(?:[.!?]+)?\s*")
 _SUMMARY_RE = re.compile(r"^[\s*#]*summary[\s*]*:[\s*]*(.+)", re.I | re.M | re.S)
 
 
@@ -59,7 +64,11 @@ def parse_summary(text: str) -> tuple[str, str] | None:
     if not title or not summary:
         return None
     clean_title = title.group(1).strip().strip("*#\"' ").rstrip(".")[:80]
-    clean_summary = " ".join(summary.group(1).split())[:900]
+    # Models sometimes echo parts of the prompt after the summary ("Connections to the rest of
+    # the repository:", a bullet list). Keep the first paragraph, at most four sentences.
+    body = _END_OF_SUMMARY_RE.split(summary.group(1).strip(), maxsplit=1)[0]
+    sentences = _SENTENCE_RE.findall(" ".join(body.split()))
+    clean_summary = "".join(sentences[:4]).strip()[:700]
     return (clean_title, clean_summary) if clean_title and clean_summary else None
 
 

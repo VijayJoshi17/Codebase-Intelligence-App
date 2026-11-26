@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightLines, parseCitation } from "./highlight";
+import { citationForPath, highlightLines, parseCitation } from "./highlight";
 
 describe("highlightLines", () => {
   it("keeps one entry per source line, including blank lines", () => {
@@ -34,5 +34,27 @@ describe("parseCitation", () => {
     expect(parseCitation("self.get_signature(value)")).toBeNull();
     expect(parseCitation("http://x:80")).toBeNull();
     expect(parseCitation("README")).toBeNull();
+  });
+});
+
+describe("citationForPath", () => {
+  const sources = [
+    { path: "src/itsdangerous/signer.py", start_line: 40, end_line: 90 },
+    { path: "src/itsdangerous/signer.py", start_line: 120, end_line: 160 },
+    { path: "README.md", start_line: 1, end_line: 20 },
+  ];
+
+  it("links a bare path to the first excerpt of that file", () => {
+    expect(citationForPath("src/itsdangerous/signer.py", sources)).toEqual({ path: "src/itsdangerous/signer.py", start: 40, end: 90 });
+  });
+
+  it("accepts a shortened path", () => {
+    expect(citationForPath("itsdangerous/signer.py", sources)?.path).toBe("src/itsdangerous/signer.py");
+  });
+
+  it("ignores files that aren't sources and things that aren't paths", () => {
+    expect(citationForPath("src/other.py", sources)).toBeNull();
+    expect(citationForPath("signer.sign()", sources)).toBeNull();
+    expect(citationForPath("django-concat", sources)).toBeNull();
   });
 });

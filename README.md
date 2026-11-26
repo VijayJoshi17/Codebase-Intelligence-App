@@ -118,6 +118,22 @@ ollama pull nomic-embed-text     # embeddings (~270 MB)
 If you pick a different model, pull it and set it in `backend/.env`, e.g. `GENERATION_MODEL=qwen2.5-coder:3b`.
 
 > Prefer the cloud? Set `GEMINI_API_KEY` in `backend/.env` ([get a key](https://aistudio.google.com/apikey)) and the app uses Gemini automatically.
+>
+> **No GPU, or a small machine?** Answer with a hosted model and keep only the small embedding
+> model local (`ollama pull nomic-embed-text`, about 270 MB). Any OpenAI-compatible API works:
+>
+> ```bash
+> # backend/.env — OpenRouter's free models (key from openrouter.ai/keys)
+> OPENAI_API_KEY=sk-or-...
+> GENERATION_MODEL=google/gemma-4-31b-it:free
+> # Groq instead: OPENAI_BASE_URL=https://api.groq.com/openai/v1
+> # LM Studio:    OPENAI_BASE_URL=http://localhost:1234/v1
+> ```
+>
+> OpenRouter's free models are limited to 20 requests a minute and 50 a day (1,000 a day once
+> you've bought $10 of credits), and the list of free models changes; check
+> [openrouter.ai/models](https://openrouter.ai/models?max_price=0). Your code excerpts are sent to
+> the provider, so check its data policy before using it on private code.
 
 ### 2. Install and run the app
 
@@ -163,13 +179,17 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `auto` | `ollama`, `gemini`, or `auto` (Gemini if a key is set, else Ollama) |
-| `GENERATION_MODEL` | `qwen2.5-coder:7b` / `gemini-2.5-flash` | Answer model |
+| `LLM_PROVIDER` | `auto` | `ollama`, `gemini`, `openai`, or `auto` (Gemini if `GEMINI_API_KEY` is set, an OpenAI-compatible API if `OPENAI_API_KEY` is set, else Ollama) |
+| `GENERATION_MODEL` | `qwen2.5-coder:7b` / `gemini-2.5-flash` / `google/gemma-4-31b-it:free` | Answer model |
 | `EMBEDDING_MODEL` | `nomic-embed-text` / `gemini-embedding-001` | Embedding model |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama is running |
 | `OLLAMA_NUM_CTX` | `8192` | Context window for answers (lower it if you run out of memory) |
 | `OLLAMA_TIMEOUT` | `600` | Seconds to wait for a local answer |
+| `OLLAMA_THINK` | unset | `false` turns off the reasoning pass of thinking models such as qwen3 (much faster on CPU); `true` forces it |
 | `GEMINI_API_KEY` | — | Use Gemini instead of local models |
+| `OPENAI_API_KEY` | — | Answer with an OpenAI-compatible API (OpenRouter, Groq, ...); embeddings stay on Ollama |
+| `OPENAI_BASE_URL` | `https://openrouter.ai/api/v1` | The API's base URL |
+| `OPENAI_TIMEOUT` | `180` | Seconds to wait for an API answer |
 | `EMBEDDING_DIMENSIONS` | `768` | Gemini embedding size |
 | `GITHUB_TOKEN` | — | Clone private repositories |
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
@@ -179,6 +199,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
 | `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
 | `SECONDARY_FILE_WEIGHT` | `0.5` | Down-weights tests, docs and examples unless the question is about them (`1.0` = off) |
+| `TYPE_FILE_WEIGHT` | `0.5` | Down-weights type definitions (`types/`, `*.d.ts`, `*.pyi`) unless the question is about types (`1.0` = off) |
 | `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
 
 Each repo remembers which embedding model indexed it. If you switch embedding models, the UI asks you to re-index that repo before chatting. Indexing it again does this automatically.

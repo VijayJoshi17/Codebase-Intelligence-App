@@ -74,8 +74,9 @@ def test_agent_researches_with_tools_then_answers(settings, fake_clone):
         events = _ask(client, "Who uses slugify?", _index(client))
 
     types = [e["type"] for e in events]
-    assert types[:3] == ["step", "step", "step"] and "sources" in types and types[-1] == "done"
-    steps = [e["step"] for e in events if e["type"] == "step"]
+    assert types[:4] == ["step"] * 4 and "sources" in types and types[-1] == "done"
+    seed_step, *steps = [e["step"] for e in events if e["type"] == "step"]
+    assert seed_step["tool"] == "retrieve" and seed_step["title"] == "Searched the index"
     assert [s["tool"] for s in steps] == ["find_symbol", "read_symbol", "get_callers"]
     assert steps[0]["title"] == "Looked up slugify" and steps[0]["detail"] == "1 match"
     assert steps[1]["location"] == {"path": "pkg/utils.py", "start": 1, "end": 2}
@@ -99,7 +100,7 @@ def test_step_limit_then_synthesis_from_evidence(settings, fake_clone):
     client, _ = _client(replace(settings, agent_max_steps=2), fake_clone, model)
     with client:
         events = _ask(client, "How are passwords checked?", _index(client))
-    assert len([e for e in events if e["type"] == "step"]) == 2
+    assert len([e for e in events if e["type"] == "step" and e["step"]["tool"] != "retrieve"]) == 2
     assert "".join(e["text"] for e in events if e["type"] == "token") == "Synthesised answer."
     synthesis = model.streams[-1]["prompt"]
     assert "## Code context" in synthesis and "pkg/core.py" in synthesis
@@ -116,7 +117,7 @@ def test_json_protocol_when_model_has_no_tool_calling(settings, fake_clone):
     client, _ = _client(settings, fake_clone, model)
     with client:
         events = _ask(client, "Where is the password checked?", _index(client))
-    steps = [e["step"] for e in events if e["type"] == "step"]
+    steps = [e["step"] for e in events if e["type"] == "step" and e["step"]["tool"] != "retrieve"]
     assert steps[0]["title"] == "Read pkg/core.py:6–8"  # short path resolved to the indexed file
     assert "".join(e["text"] for e in events if e["type"] == "token") == "Checked in `pkg/core.py:6-8`."
 
@@ -133,18 +134,24 @@ def test_bad_tool_calls_are_reported_and_research_continues(settings, fake_clone
     client, _ = _client(settings, fake_clone, model)
     with client:
         events = _ask(client, "Where is zzz_missing?", _index(client))
-    steps = [e["step"] for e in events if e["type"] == "step"]
+    steps = [e["step"] for e in events if e["type"] == "step" and e["step"]["tool"] != "retrieve"]
     assert steps[0]["error"] and steps[1]["error"] and steps[2]["detail"] == "no match"
     assert events[-1]["type"] == "done"
 
 
-def test_answer_without_research_is_grounded_first(settings, fake_clone):
-    model = ScriptedModel(["I already know the answer."])
+def test_agent_starts_from_the_index_search(settings, fake_clone):
+    """Deep mode is seeded with Fast mode's search, so an immediate answer is still grounded."""
+    model = ScriptedModel(["I already know the answer."])  # no tool calls, no citations
     client, _ = _client(settings, fake_clone, model)
     with client:
         events = _ask(client, "What does authenticate_user do?", _index(client))
     steps = [e["step"] for e in events if e["type"] == "step"]
-    assert [s["tool"] for s in steps] == ["search_code"]
+    assert [s["tool"] for s in steps] == ["retrieve"]
+    first_message = model.tool_turns[0]["messages"][0].content
+    assert "A search of the index already found these excerpts" in first_message and "pkg/core.py" in first_message
+    sources = next(e for e in events if e["type"] == "sources")["sources"]
+    assert any(s["path"] == "pkg/core.py" for s in sources)
+    # The uncited answer is rewritten from the evidence.
     assert "".join(e["text"] for e in events if e["type"] == "token") == "Synthesised answer."
 
 
@@ -212,3 +219,89 @@ def test_ollama_tool_calling_payload_and_fallback(settings):
     fake.no_tools = True
     with pytest.raises(ToolsUnsupported):
         provider.chat_tools("SYS", [AgentMessage("user", "Q")], tools)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            '{"name": "find_symbol", "arguments": {"name": {"type": "string", "value": "sign_bytes"}}}',
+            [("find_symbol", {"name": "sign_bytes"})],
+        ),
+        (
+            'Calling a tool:\n{"name": "read_code", "arguments": "{\\"path\\": \\"a.py\\"}"}',
+            [("read_code", {"path": "a.py"})],
+        ),
+        ('{"function": {"name": "list_modules", "parameters": {}}}', [("list_modules", {})]),
+        (
+            '{"name": "find_symbol", "arguments": {"name": "a"}}\n{"name": "get_callers", "arguments": {"name": "a"}}',
+            [("find_symbol", {"name": "a"}), ("get_callers", {"name": "a"})],
+        ),
+        ('The config is {"name": "app", "debug": true}.', []),
+        ("No JSON here.", []),
+    ],
+)
+def test_tool_calls_written_as_text_are_recovered(text, expected):
+    from app.services.agent import tool_calls_in_text
+
+    assert [(c.name, c.arguments) for c in tool_calls_in_text(text)] == expected
+
+
+def test_agent_follows_tool_calls_written_in_text(settings, fake_clone):
+    """Small local models put the tool call JSON in the message text instead of tool_calls."""
+    model = ScriptedModel(
+        [
+            '{"name": "find_symbol", "arguments": {"name": {"type": "string", "value": "slugify"}}}',
+            "slugify is in `pkg/utils.py:1-2`.",
+        ]
+    )
+    client, _ = _client(settings, fake_clone, model)
+    with client:
+        events = _ask(client, "Where is slugify?", _index(client))
+    steps = [e["step"] for e in events if e["type"] == "step" and e["step"]["tool"] != "retrieve"]
+    assert [(s["tool"], s["title"]) for s in steps] == [("find_symbol", "Looked up slugify")]
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "slugify is in `pkg/utils.py:1-2`."
+
+
+def test_unusable_final_answers_are_rewritten_from_evidence(settings, fake_clone):
+    model = ScriptedModel(
+        [
+            [("read_symbol", {"name": "slugify"})],
+            "It seems there was an error.\n<tool_response>\npkg/utils.py lines 1-2:\n    1  def slugify(text):\n</tool_response>",
+        ]
+    )
+    client, _ = _client(settings, fake_clone, model)
+    with client:
+        events = _ask(client, "What does slugify do?", _index(client))
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "Synthesised answer."
+    assert "pkg/utils.py" in model.streams[-1]["prompt"]
+
+
+@pytest.mark.parametrize(
+    "text,has_evidence,ok",
+    [
+        ("slugify lowercases text, see `pkg/utils.py:1-2`.", True, True),
+        ("slugify lowercases text.", True, False),  # read code but cited none of it
+        ("Nothing relevant was found.", False, True),
+        ("<tool_response>code</tool_response>", True, False),
+        ('{"name": "read_code", "arguments": {"path": "a.py"}}', True, False),
+        ("   ", False, False),
+    ],
+)
+def test_usable_answer(text, has_evidence, ok):
+    from app.services.agent import usable_answer
+
+    assert usable_answer(text, has_evidence) is ok
+
+
+def test_list_files_matches_nested_folders_and_bad_paths_get_suggestions(settings, fake_clone):
+    model = ScriptedModel(
+        [[("list_files", {"folder": "pkg"}), ("read_code", {"path": "pkg/util.py"})], "Done, see `pkg/utils.py:1-2`."]
+    )
+    client, _ = _client(settings, fake_clone, model)
+    with client:
+        events = _ask(client, "List pkg", _index(client))
+    steps = [e["step"] for e in events if e["type"] == "step" and e["step"]["tool"] != "retrieve"]
+    assert steps[0]["detail"] == "3 files"
+    tool_results = [m.content for m in model.tool_turns[-1]["messages"] if m.role == "tool"]
+    assert "Did you mean: pkg/utils.py" in tool_results[1]

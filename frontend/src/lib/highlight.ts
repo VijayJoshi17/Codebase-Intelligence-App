@@ -55,3 +55,21 @@ export function parseCitation(text: string): Citation | null {
   const end = match[3] ? Number(match[3]) : start;
   return { path: match[1], start: Math.min(start, end), end: Math.max(start, end) };
 }
+
+/** A bare file path such as `src/app/main.py`, with no line numbers. */
+const PATH_RE = /^[\w@~.+-]+(?:\/[\w@~.+-]+)*\.\w+$/;
+
+/**
+ * Turn a bare file path into a citation when it names one of the answer's sources. Smaller models
+ * often cite `src/app/main.py` instead of `src/app/main.py:12-40`; this points the link at the
+ * first excerpt of that file the answer was given.
+ */
+export function citationForPath(text: string, sources: { path: string; start_line: number; end_line: number }[]): Citation | null {
+  const path = text.trim();
+  if (!PATH_RE.test(path)) return null;
+  const source =
+    sources.find((s) => s.path === path) ??
+    sources.find((s) => s.path.endsWith("/" + path)) ??
+    (path.includes("/") ? sources.find((s) => path.endsWith("/" + s.path)) : undefined);
+  return source ? { path: source.path, start: source.start_line, end: source.end_line } : null;
+}
