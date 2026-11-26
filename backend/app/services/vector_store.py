@@ -9,7 +9,7 @@ from pathlib import Path
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 
-from app.services.chunking import Chunk
+from app.services.chunking import Chunk, chunk_fingerprint
 
 
 @dataclass(frozen=True)
@@ -84,6 +84,44 @@ class VectorStore:
                 embeddings=embeddings,
                 metadatas=[_to_metadata(c) for c in chunks],
             )
+
+    def replace(self, repo_id: str, chunks: list[Chunk], embeddings: list[list[float]], batch: int = 1000) -> None:
+        """Swap a repo's chunks for a new set in one step (used once every embedding is ready)."""
+        with self._lock:
+            try:
+                self._client.delete_collection(name=repo_id)
+            except Exception:  # noqa: BLE001 - chroma raises different types across versions
+                pass
+            collection = self._collection(repo_id)
+            for start in range(0, len(chunks), batch):
+                part = chunks[start : start + batch]
+                collection.add(
+                    ids=[c.id for c in part],
+                    documents=[c.text for c in part],
+                    embeddings=embeddings[start : start + batch],
+                    metadatas=[_to_metadata(c) for c in part],
+                )
+
+    def embeddings_by_fingerprint(self, repo_id: str) -> dict[str, list[float]]:
+        """Existing embeddings keyed by chunk content (see ``chunk_fingerprint``), for re-indexing."""
+        with self._lock:
+            try:
+                collection = self._client.get_collection(name=repo_id)
+            except Exception:  # noqa: BLE001 - not indexed yet
+                return {}
+            result = collection.get(include=["documents", "metadatas", "embeddings"])
+        out: dict[str, list[float]] = {}
+        embeddings = result.get("embeddings")
+        if embeddings is None:
+            return out
+        for meta, doc, vector in zip(result["metadatas"], result["documents"], embeddings, strict=True):
+            if meta is None or doc is None or vector is None:
+                continue
+            key = chunk_fingerprint(
+                meta.get("path", ""), meta.get("kind", "code"), meta.get("symbol"), meta.get("context"), doc
+            )
+            out[key] = [float(x) for x in vector]
+        return out
 
     def count(self, repo_id: str) -> int:
         return self._collection(repo_id).count()

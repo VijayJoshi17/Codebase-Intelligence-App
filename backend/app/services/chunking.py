@@ -17,6 +17,7 @@ so a piece of a long method still says what it belongs to.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -45,6 +46,23 @@ class Chunk:
     def embedding_text(self) -> str:
         context = f"In: {self.context}\n" if self.context else ""
         return f"{self.header()}\n{context}\n{self.text}"
+
+    @property
+    def fingerprint(self) -> str:
+        return chunk_fingerprint(self.path, self.kind, self.symbol, self.context, self.text)
+
+
+def chunk_fingerprint(path: str, kind: str, symbol: str | None, context: str | None, text: str) -> str:
+    """Identifies a chunk's content for re-using its embedding when a repo is re-indexed.
+
+    Line numbers are left out on purpose: code that only moved (lines added above it) keeps its
+    embedding. They appear in the embedded header, but shifting them changes the vector negligibly.
+    """
+    digest = hashlib.sha256()
+    for part in (path, kind, symbol or "", context or "", text):
+        digest.update(part.encode("utf-8", errors="replace"))
+        digest.update(b"\x00")
+    return digest.hexdigest()
 
 
 # ---------------------------------------------------------------------------

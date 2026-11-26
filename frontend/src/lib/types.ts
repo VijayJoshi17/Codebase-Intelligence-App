@@ -20,6 +20,9 @@ export interface Repo {
   community_count: number;
   languages: Record<string, number>;
   embedding_model: string | null;
+  /** From the last (re-)index: chunks and module summaries kept because their content didn't change. */
+  embeddings_reused: number;
+  summaries_reused: number;
   needs_reindex: boolean;
   created_at: string;
   updated_at: string;

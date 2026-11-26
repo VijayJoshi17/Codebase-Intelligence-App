@@ -1,11 +1,17 @@
 """Indexing pipeline: clone -> scan -> chunk -> graphs -> embed -> store -> summarise communities.
 
+Re-indexing is incremental: chunks whose content didn't change keep their embedding and modules
+whose files didn't change keep their LLM summary, so only new or edited code costs model calls.
+New embeddings are computed before the previous index is replaced, so a failure part-way leaves
+it usable.
+
 Jobs run on a small thread pool so the HTTP request returns immediately; clients poll the
 repo record for progress.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections import Counter
 from collections.abc import Callable
@@ -15,7 +21,7 @@ from app.core.config import Settings
 from app.core.errors import AppError, RepoNotReady
 from app.services.chunking import chunk_files
 from app.services.cloning import ClonedRepo, cloned_repo
-from app.services.community_summaries import summarize_communities
+from app.services.community_summaries import community_fingerprint, reuse_summaries, summarize_communities
 from app.services.graph import GraphStore, build_graph
 from app.services.knowledge_graph import KnowledgeGraphStore, build_knowledge_graph
 from app.services.llm import Embedder, Generator
@@ -62,6 +68,8 @@ class Indexer:
         if existing and existing.status == "ready" and same_embeddings and not force:
             return existing  # already indexed: no need to clone again
 
+        # Embeddings in the current index can be re-used only if they came from the same model.
+        previous_embeddings = existing.embedding_model if existing else None
         record = self.registry.upsert(
             RepoRecord(
                 id=ref.repo_id,
@@ -71,7 +79,7 @@ class Indexer:
                 created_at=existing.created_at if existing else now_iso(),
             )
         )
-        future = self.executor.submit(self._run, ref)
+        future = self.executor.submit(self._run, ref, previous_embeddings)
         if wait:
             future.result()
             return self.registry.get(ref.repo_id) or record
@@ -92,12 +100,12 @@ class Indexer:
         self.executor.shutdown(wait=False, cancel_futures=True)
 
     # ------------------------------------------------------------------
-    def _run(self, ref: RepoRef) -> None:
+    def _run(self, ref: RepoRef, previous_embeddings: str | None = None) -> None:
         repo_id = ref.repo_id
         try:
             self.registry.update(repo_id, status="cloning", message=None)
             with self.clone(ref, self.settings.github_token) as checkout:
-                self._index_checkout(repo_id, ref.full_name, checkout)
+                self._index_checkout(repo_id, ref.full_name, checkout, previous_embeddings)
         except AppError as exc:
             log.warning("Indexing %s failed: %s", ref.full_name, exc.message)
             self.registry.update(repo_id, status="failed", message=exc.message)
@@ -107,7 +115,9 @@ class Indexer:
         finally:
             self.on_indexed(repo_id)
 
-    def _index_checkout(self, repo_id: str, full_name: str, checkout: ClonedRepo) -> None:
+    def _index_checkout(
+        self, repo_id: str, full_name: str, checkout: ClonedRepo, previous_embeddings: str | None = None
+    ) -> None:
         self.registry.update(repo_id, status="scanning", commit=checkout.commit, branch=checkout.branch)
         files = scan_files(checkout.path, self.settings.max_file_bytes)
         chunks = chunk_files(files, self.settings.max_chunk_chars)
@@ -115,8 +125,18 @@ class Indexer:
             raise AppError("No supported source files were found in this repository.")
 
         graph = build_graph(files)
-        self.graphs.save(repo_id, graph)
         kg = build_knowledge_graph(files, chunks, graph)
+        file_hashes = {f.path: hashlib.sha256(f.content.encode("utf-8", errors="replace")).hexdigest() for f in files}
+        for community in kg.communities:
+            community.fingerprint = community_fingerprint(community.files, file_hashes)
+
+        # Incremental re-indexing: chunks whose content is unchanged keep their embedding, so only
+        # new or edited code is embedded. Only valid if the old index used the same embedding model.
+        reusable = (
+            self.store.embeddings_by_fingerprint(repo_id) if previous_embeddings == self.settings.embedding_id else {}
+        )
+        vectors: list[list[float] | None] = [reusable.get(c.fingerprint) for c in chunks]
+        todo = [i for i, v in enumerate(vectors) if v is None]
         languages = Counter(f.language for f in files)
         self.registry.update(
             repo_id,
@@ -128,23 +148,35 @@ class Indexer:
             symbol_count=len(kg.symbols),
             call_count=len(kg.calls),
             community_count=len(kg.communities),
+            embeddings_reused=len(chunks) - len(todo),
+            summaries_reused=0,
             progress_done=0,
-            progress_total=len(chunks),
+            progress_total=len(todo),
         )
 
-        self.store.reset(repo_id)
+        # Embed what's new while the previous index stays intact, then swap it in at once: a failure
+        # here (Ollama stopped, rate limit) leaves the old index usable.
         batch_size = max(1, self.settings.embedding_batch_size)
-        for start in range(0, len(chunks), batch_size):
-            batch = chunks[start : start + batch_size]
-            embeddings = self.embedder.embed_documents([c.embedding_text() for c in batch])
-            self.store.add(repo_id, batch, embeddings)
+        for start in range(0, len(todo), batch_size):
+            batch = todo[start : start + batch_size]
+            embedded = self.embedder.embed_documents([chunks[i].embedding_text() for i in batch])
+            for i, vector in zip(batch, embedded, strict=True):
+                vectors[i] = vector
             self.registry.update(repo_id, persist=False, progress_done=start + len(batch))
+        self.store.replace(repo_id, chunks, vectors)
+        self.graphs.save(repo_id, graph)
 
         # GraphRAG: summarise the largest communities with the LLM and embed every summary.
+        # Modules whose files didn't change keep their previous summary (no LLM call).
         if self.knowledge:
+            same_model = previous_embeddings == self.settings.embedding_id
+            reused = reuse_summaries(kg, self.knowledge.load(repo_id), keep_embeddings=same_model)
             limit = self.settings.graph_summary_limit if self.generator else 0
-            targets = min(limit, len(kg.communities))
-            self.registry.update(repo_id, status="graphing", progress_done=0, progress_total=targets)
+            largest = [c for c in kg.communities if c.files][: max(0, limit)]
+            targets = sum(1 for c in largest if not c.generated)
+            self.registry.update(
+                repo_id, status="graphing", progress_done=0, progress_total=targets, summaries_reused=reused
+            )
             summarize_communities(
                 kg,
                 chunks,

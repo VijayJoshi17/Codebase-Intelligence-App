@@ -16,7 +16,8 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
 - **Multiple repos**: every indexed repo is listed and kept, with live indexing progress. Re-index or delete with one click.
-- **Robust indexing**: shallow clones in temp dirs that are always cleaned up, retries with backoff on rate limits, and a repo only counts as `ready` once fully embedded. Lock files, minified, vendored, binary and huge files are skipped.
+- **Fast re-indexing**: re-indexing only embeds code that changed and only re-summarises modules whose files changed, so pulling in a new commit takes seconds instead of minutes. See [Re-indexing](#re-indexing).
+- **Robust indexing**: shallow clones in temp dirs that are always cleaned up, retries with backoff on rate limits, and a repo only counts as `ready` once fully embedded. If indexing fails part-way, the previous index keeps working. Lock files, minified, vendored, binary and huge files are skipped.
 - **Safe input**: only `https://github.com/<owner>/<repo>` URLs are accepted, so `file://`, `ssh://` and local paths can't reach `git clone`.
 
 ## Design
@@ -57,6 +58,18 @@ Each code chunk also carries a **context line**, its enclosing class and signatu
 The same outline builds the knowledge graph, so symbols, methods and call edges work in every parsed language. Markdown is split on headings, and config and data files use line windows. If a grammar can't be loaded (for example offline on first use), that file falls back to the previous declaration-keyword heuristics, so indexing never fails because of a parser.
 
 Grammars are downloaded once on first use (about 1 MB each) and cached. To fetch the common ones ahead of time, for example before going offline, run `python -m app.services.syntax --prefetch` from `backend/`. The Docker image does this at build time.
+
+## Re-indexing
+
+Click **Re-index** (or index the same URL again) to pull the latest commit. Most of a repository doesn't change between commits, so re-indexing re-uses what it can:
+
+- **Embeddings** are keyed by each chunk's content (path, kind, symbol, context and text, but not line numbers). A chunk that is unchanged, or only moved because lines were added above it, keeps its embedding. Only new or edited code is embedded.
+- **Module summaries** are keyed by the files in the module and their contents. A module whose files didn't change keeps its LLM-written summary, so re-indexing makes no LLM calls for it.
+- **The new index is built before the old one is replaced.** New embeddings are computed while the previous index is still searchable, then swapped in at once. If embedding fails part-way (Ollama stopped, a rate limit), the repo shows the error and the previous index keeps working.
+
+Embeddings are only re-used when the repo was indexed with the same embedding model. After switching models everything is embedded again, but module summaries are still re-used because their text doesn't depend on the embedding model. The indexing screen shows how much was re-used ("12 of 12 new · 1,103 unchanged").
+
+Measured with `nomic-embed-text` on CPU on `pallets/itsdangerous` (179 chunks): a full index took 58 s, re-indexing with no changes 2.9 s, and re-indexing after editing one function 3.4 s, most of which is the `git clone`.
 
 ## Conversations
 
@@ -113,7 +126,7 @@ backend/
       agent.py            Agentic RAG: tools and the research loop (Deep mode)
       generation.py       Prompt building + streamed answers
       registry.py         Persistent repo list and indexing status
-      indexer.py          Background indexing pipeline
+      indexer.py          Background indexing pipeline (re-uses unchanged embeddings and summaries)
       container.py        Wires the services together
   tests/                  pytest suite (no network or API key needed)
 frontend/

@@ -51,6 +51,7 @@ class Community:
     key_symbols: list[str] = field(default_factory=list)
     embedding: list[float] | None = None
     generated: bool = False  # True when the title/summary came from the LLM
+    fingerprint: str | None = None  # hash of its files' contents; an unchanged module keeps its summary
 
 
 @dataclass
