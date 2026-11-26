@@ -13,6 +13,8 @@ WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./
+# Download the tree-sitter grammars for common languages at build time, so indexing works offline.
+RUN python -m app.services.syntax --prefetch
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 
 ENV DATA_DIR=/data

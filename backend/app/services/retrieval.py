@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from dataclasses import dataclass, field
@@ -20,7 +21,10 @@ from app.services.graph import GraphStore, related_files
 from app.services.keyword_search import BM25Index
 from app.services.knowledge_graph import Community, KnowledgeGraph, KnowledgeGraphStore, Symbol, cosine
 from app.services.llm import Embedder
+from app.services.reranker import get_reranker, rerank_text, weight_bonus
 from app.services.vector_store import StoredChunk, VectorStore
+
+log = logging.getLogger(__name__)
 
 RRF_K = 60
 
@@ -124,7 +128,9 @@ class _KeywordCache:
                 return entry[1], entry[2]
         chunks = self.store.all_chunks(repo_id)
         by_id = {c.id: c for c in chunks}
-        index = BM25Index([c.id for c in chunks], [f"{c.path} {c.symbol or ''} {c.text}" for c in chunks])
+        index = BM25Index(
+            [c.id for c in chunks], [f"{c.path} {c.symbol or ''} {c.context or ''} {c.text}" for c in chunks]
+        )
         with self._lock:
             self._entries[repo_id] = (count, index, by_id)
         return index, by_id
@@ -195,20 +201,44 @@ class Retriever:
         chunks_by_id = {**by_id, **{chunk.id: chunk for chunk, _ in semantic}}
 
         secondary, types = self.settings.secondary_file_weight, self.settings.type_file_weight
+        weights: dict[str, float] = {}
         if secondary != 1.0 or types != 1.0:
             for chunk_id in fused:
                 chunk = chunks_by_id.get(chunk_id)
                 if chunk:
-                    fused[chunk_id] *= path_weight(chunk.path, question, secondary, types)
+                    weights[chunk_id] = path_weight(chunk.path, question, secondary, types)
+                    fused[chunk_id] *= weights[chunk_id]
+
+        ranked = sorted(fused, key=fused.get, reverse=True)
+        ranked = self._rerank(question, ranked, chunks_by_id, weights)
 
         results = []
-        for chunk_id in sorted(fused, key=fused.get, reverse=True)[: limit or self.settings.top_k]:
+        for chunk_id in ranked[: limit or self.settings.top_k]:
             if chunk_id not in chunks_by_id:
                 continue
             in_sem, in_kw = chunk_id in similarity, chunk_id in keyword_ids
             match = "hybrid" if in_sem and in_kw else ("semantic" if in_sem else "keyword")
             results.append(RetrievedChunk(chunks_by_id[chunk_id], match, similarity.get(chunk_id)))
         return results
+
+    def _rerank(self, question: str, ranked: list[str], chunks_by_id: dict, weights: dict[str, float]) -> list[str]:
+        """Re-order the top fused candidates with a cross-encoder (when ``RERANKER`` is set)."""
+        reranker = get_reranker(self.settings.reranker)
+        if reranker is None:
+            return ranked
+        pool = [cid for cid in ranked[: self.settings.rerank_pool] if cid in chunks_by_id]
+        docs = [
+            rerank_text(chunks_by_id[cid].header(), getattr(chunks_by_id[cid], "context", None), chunks_by_id[cid].text)
+            for cid in pool
+        ]
+        try:
+            scores = reranker.score(question, docs)
+        except Exception as exc:  # noqa: BLE001 - a reranker problem must not break search
+            log.warning("Reranking failed (%s); using hybrid order", exc)
+            return ranked
+        # Keep the down-weighting of tests, docs and type files as a logit offset.
+        adjusted = {cid: s + weight_bonus(weights.get(cid, 1.0)) for cid, s in zip(pool, scores, strict=True)}
+        return sorted(pool, key=adjusted.get, reverse=True) + ranked[len(pool) :]
 
     # -- 2. local graph search -------------------------------------------
     def _local_graph(self, question, kg, hits, by_id) -> list[RetrievedChunk]:

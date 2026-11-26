@@ -72,6 +72,7 @@ def render_markdown(results: list[Result], meta: dict) -> str:
         f"- **Datasets:** {dataset_list}",
         f"- **Questions:** {len({(r.dataset, r.question_id) for r in results})}",
         f"- **Embeddings:** {meta.get('embedder', '')}",
+        f"- **Reranker:** {meta.get('reranker', 'none')}",
         f"- **Chat model:** {meta.get('generator', 'none (retrieval only)')}",
         f"- **Judge:** {meta.get('judge', 'none')}",
         "",

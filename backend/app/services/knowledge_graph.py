@@ -3,7 +3,8 @@
 Entities are the functions, classes and methods defined in the repository. Relationships are
 ``calls`` between them, ``contains`` (a class and its methods, implied by qualified names) and
 the file-level ``imports`` graph from :mod:`app.services.graph`. The graph is extracted from the
-code itself (the Python AST, declaration patterns for other languages), so building it needs no
+code itself (the syntax outline from :mod:`app.services.syntax`: Python's ast, tree-sitter for
+other languages, declaration patterns when no grammar is available), so building it needs no
 LLM calls.
 
 Communities are found with Louvain modularity clustering over files, weighted by imports and
@@ -14,7 +15,6 @@ questions, while the call graph powers "local" search around specific symbols.
 
 from __future__ import annotations
 
-import ast
 import json
 import math
 import posixpath
@@ -27,6 +27,7 @@ from pathlib import Path
 from app.services.chunking import _BOUNDARY_RE, Chunk
 from app.services.graph import Graph
 from app.services.scanner import SourceFile
+from app.services.syntax import outline
 
 
 @dataclass
@@ -122,48 +123,19 @@ class KnowledgeGraph:
 # Entity extraction
 # ---------------------------------------------------------------------------
 
-_DEF_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
-
-def _span(node: ast.AST) -> tuple[int, int]:
-    start = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
-    return start, node.end_lineno or node.lineno
-
-
-def _called_names(node: ast.AST) -> list[str]:
-    names = []
-    for child in ast.walk(node):
-        if isinstance(child, ast.Call):
-            func = child.func
-            if isinstance(func, ast.Name):
-                names.append(func.id)
-            elif isinstance(func, ast.Attribute):
-                names.append(func.attr)
-    return names
-
-
-def _python_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]]:
-    try:
-        tree = ast.parse(file.content)
-    except (SyntaxError, ValueError):
-        return []
+def _outline_symbols(file: SourceFile) -> list[tuple[Symbol, list[str]]] | None:
+    """Symbols and their calls from the file's syntax outline (Python ast or tree-sitter)."""
+    defs = outline(file.path, file.language, file.content)
+    if defs is None:
+        return None
     found: list[tuple[Symbol, list[str]]] = []
-
-    def add(node: ast.AST, qualname: str, kind: str) -> None:
-        start, end = _span(node)
-        name = qualname.rsplit(".", 1)[-1]
-        found.append(
-            (Symbol(f"{file.path}::{qualname}", name, qualname, kind, file.path, start, end), _called_names(node))
-        )
-
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            add(node, node.name, "class")
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    add(child, f"{node.name}.{child.name}", "method")
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            add(node, node.name, "function")
+    for top in defs:
+        for d in top.walk():
+            symbol = Symbol(
+                f"{file.path}::{d.qualname}", d.name, d.qualname, d.kind, file.path, d.start_line, d.end_line
+            )
+            found.append((symbol, d.calls))
     return found
 
 
@@ -298,10 +270,11 @@ _AMBIGUOUS = {
 def build_knowledge_graph(files: list[SourceFile], chunks: list[Chunk], file_graph: Graph) -> KnowledgeGraph:
     extracted: list[tuple[Symbol, list[str]]] = []
     for file in files:
-        if file.language == "python":
-            extracted.extend(_python_symbols(file))
+        from_outline = _outline_symbols(file)
+        if from_outline is not None:
+            extracted.extend(from_outline)
         elif file.language in _CODE_LANGUAGES:
-            extracted.extend(_generic_symbols(file))
+            extracted.extend(_generic_symbols(file))  # no grammar available: declaration-keyword heuristics
 
     # A name defined more than once (typing.overload stubs, conditional definitions) keeps its
     # longest definition, which is the real implementation rather than a one-line stub.

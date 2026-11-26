@@ -22,6 +22,7 @@ class StoredChunk:
     kind: str
     symbol: str | None
     text: str
+    context: str | None = None  # enclosing class and signature (see Chunk.context)
 
     def header(self) -> str:
         label = f" ({self.kind} {self.symbol})" if self.symbol else ""
@@ -38,6 +39,8 @@ def _to_metadata(chunk: Chunk) -> dict:
     }
     if chunk.symbol:
         meta["symbol"] = chunk.symbol
+    if chunk.context:
+        meta["context"] = chunk.context
     return meta
 
 
@@ -51,6 +54,7 @@ def _from_record(chunk_id: str, meta: dict, document: str) -> StoredChunk:
         kind=meta.get("kind", "code"),
         symbol=meta.get("symbol"),
         text=document,
+        context=meta.get("context"),
     )
 
 
