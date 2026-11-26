@@ -36,10 +36,9 @@ def _list(name: str, default: list[str]) -> list[str]:
 DEFAULT_MODELS = {
     "gemini": {"generation": "gemini-2.5-flash", "embedding": "gemini-embedding-001"},
     "ollama": {"generation": "qwen2.5-coder:7b", "embedding": "nomic-embed-text"},
-    # OpenRouter answers questions; embeddings stay on the local Ollama server.
-    # "openrouter/free" routes each request to a free model that supports the request's
-    # features (e.g. tool calling for Deep mode).
-    "openrouter": {"generation": "openrouter/free", "embedding": "nomic-embed-text"},
+    # Any OpenAI-compatible chat API (OpenRouter, Groq, Cerebras, LM Studio...). Embeddings come
+    # from the local Ollama server, since most of these services don't offer them.
+    "openai": {"generation": "google/gemma-4-31b-it:free", "embedding": "nomic-embed-text"},
 }
 
 PROVIDERS = set(DEFAULT_MODELS)
@@ -48,8 +47,8 @@ PROVIDERS = set(DEFAULT_MODELS)
 @dataclass(frozen=True)
 class Settings:
     # --- LLM provider ---
-    # "auto" uses Gemini when GEMINI_API_KEY is set, else OpenRouter when OPENROUTER_API_KEY is
-    # set, otherwise a local Ollama server.
+    # "auto" uses Gemini when GEMINI_API_KEY is set, an OpenAI-compatible API when OPENAI_API_KEY
+    # is set, otherwise a local Ollama server.
     llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "auto").strip().lower())
     gemini_api_key: str | None = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY") or None)
     # Empty means "use the provider's default" (see DEFAULT_MODELS).
@@ -58,14 +57,15 @@ class Settings:
     embedding_dimensions: int = field(default_factory=lambda: _int("EMBEDDING_DIMENSIONS", 768))  # Gemini only
     embedding_batch_size: int = field(default_factory=lambda: _int("EMBEDDING_BATCH_SIZE", 64))
 
-    # --- OpenRouter (generation; embeddings come from Ollama) ---
-    openrouter_api_key: str | None = field(default_factory=lambda: os.environ.get("OPENROUTER_API_KEY") or None)
-    openrouter_base_url: str = field(
-        default_factory=lambda: os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    # --- OpenAI-compatible chat API (LLM_PROVIDER=openai) ---
+    # OPENROUTER_API_KEY is accepted too, since the default base URL is OpenRouter's.
+    openai_api_key: str | None = field(
+        default_factory=lambda: os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or None
     )
-    # Extra models tried in order when the main one is rate limited or down (keep them ":free").
-    openrouter_fallback_models: list[str] = field(default_factory=lambda: _list("OPENROUTER_FALLBACK_MODELS", []))
-    openrouter_timeout: int = field(default_factory=lambda: _int("OPENROUTER_TIMEOUT", 180))
+    openai_base_url: str = field(
+        default_factory=lambda: os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    )
+    openai_timeout: int = field(default_factory=lambda: _int("OPENAI_TIMEOUT", 180))
 
     # --- Ollama (local models) ---
     ollama_base_url: str = field(
@@ -74,6 +74,9 @@ class Settings:
     ollama_num_ctx: int = field(default_factory=lambda: _int("OLLAMA_NUM_CTX", 8192))
     ollama_keep_alive: str = field(default_factory=lambda: os.environ.get("OLLAMA_KEEP_ALIVE", "30m"))
     ollama_timeout: int = field(default_factory=lambda: _int("OLLAMA_TIMEOUT", 600))
+    # Thinking models (qwen3, deepseek-r1): "false" skips the reasoning pass, which is much faster
+    # on CPU; "true" forces it. Unset leaves the model's default.
+    ollama_think: str = field(default_factory=lambda: os.environ.get("OLLAMA_THINK", "").strip().lower())
 
     # --- GitHub ---
     # Optional token so private repositories can be cloned. Never sent to the browser.
@@ -92,6 +95,8 @@ class Settings:
     max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
     # Score multiplier for tests, docs and examples when the question isn't about them (1.0 = off).
     secondary_file_weight: float = field(default_factory=lambda: _float("SECONDARY_FILE_WEIGHT", 0.5))
+    # Score multiplier for type-definition files (types/, *.d.ts, *.pyi) unless the question is about types.
+    type_file_weight: float = field(default_factory=lambda: _float("TYPE_FILE_WEIGHT", 0.5))
 
     # --- GraphRAG ---
     # Local search: chunks of symbols named in the question and their callers/callees.
@@ -123,12 +128,12 @@ class Settings:
             return self.llm_provider
         if self.gemini_api_key:
             return "gemini"
-        return "openrouter" if self.openrouter_api_key else "ollama"
+        return "openai" if self.openai_api_key else "ollama"
 
     @property
     def embedding_provider(self) -> str:
-        """Which service produces embeddings (OpenRouter has no free embeddings, so it uses Ollama)."""
-        return "ollama" if self.provider == "openrouter" else self.provider
+        """Where embeddings come from: Gemini, or the local Ollama server for the other providers."""
+        return "gemini" if self.provider == "gemini" else "ollama"
 
     @property
     def generation_model(self) -> str:

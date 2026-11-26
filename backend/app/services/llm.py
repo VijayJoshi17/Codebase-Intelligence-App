@@ -1,4 +1,4 @@
-"""LLM provider abstraction with Gemini (cloud), OpenRouter (cloud) and Ollama (local) implementations.
+"""LLM provider abstraction: Gemini, Ollama (local) and any OpenAI-compatible chat API.
 
 The rest of the app depends only on the ``Embedder`` / ``Generator`` protocols, so tests can
 inject fakes and providers can be swapped without touching the pipeline.
@@ -293,13 +293,12 @@ class OllamaProvider:
                 names.add(name[: -len(":latest")])
         return names
 
-    def status(self, *, check_generation: bool = True) -> ProviderStatus:
+    def status(self) -> ProviderStatus:
         try:
             installed = self.installed_models()
         except ConfigurationError as exc:
             return ProviderStatus(False, exc.message)
-        wanted = [self.settings.generation_model] if check_generation else []
-        wanted.append(self.settings.embedding_model)
+        wanted = [self.settings.generation_model, self.settings.embedding_model]
         missing = [m for m in dict.fromkeys(wanted) if m not in installed]
         if missing:
             commands = " && ".join(f"ollama pull {m}" for m in missing)
@@ -324,6 +323,10 @@ class OllamaProvider:
         return self._embed([self._prefixes()[1] + text])[0]
 
     # -- generation --------------------------------------------------------
+    def _add_think(self, payload: dict) -> None:
+        if self.settings.ollama_think in ("true", "false"):
+            payload["think"] = self.settings.ollama_think == "true"
+
     def stream(self, system: str, history: list[ChatTurn], prompt: str) -> Iterator[str]:
         import httpx
 
@@ -338,6 +341,7 @@ class OllamaProvider:
             "keep_alive": self.settings.ollama_keep_alive,
             "options": {"temperature": 0.2, "num_ctx": self.settings.ollama_num_ctx},
         }
+        self._add_think(payload)
         try:
             with self.client.stream("POST", "/api/chat", json=payload) as response:
                 if response.status_code >= 400:
@@ -380,6 +384,7 @@ class OllamaProvider:
             "keep_alive": self.settings.ollama_keep_alive,
             "options": {"temperature": 0.1, "num_ctx": self.settings.ollama_num_ctx},
         }
+        self._add_think(payload)
         try:
             response = self.client.post("/api/chat", json=payload)
         except httpx.ConnectError as exc:
@@ -418,131 +423,83 @@ def _ollama_tool_messages(system: str, messages: list[AgentMessage]) -> list[dic
     return out
 
 
-# ---------------------------------------------------------------------------
-# OpenRouter (cloud generation, free models; embeddings via local Ollama)
-# ---------------------------------------------------------------------------
-
-
-class _OpenRouterHTTPError(Exception):
+class _HTTPStatusError(Exception):
     def __init__(self, status_code: int, message: str):
         super().__init__(message)
         self.status_code = status_code
 
 
-def _openrouter_error_message(payload) -> str:
-    error = payload.get("error") if isinstance(payload, dict) else payload
-    if isinstance(error, dict):
-        return str(error.get("message") or error)
-    return str(error)
+class OpenAICompatibleProvider:
+    """Chat through an OpenAI-compatible API (OpenRouter, Groq, Cerebras, LM Studio, ...).
 
-
-class OpenRouterProvider:
-    """Answers with OpenRouter's OpenAI-compatible API (https://openrouter.ai/docs).
-
-    The default model, ``openrouter/free``, routes each request to a free model that supports
-    what the request needs (tool calling in Deep mode). Embeddings come from local Ollama,
-    since OpenRouter has no free embedding models.
+    These services rarely offer embeddings, so embedding is delegated to the local Ollama server.
+    That keeps the vector space the same as LLM_PROVIDER=ollama: switching between the two
+    doesn't need a re-index.
     """
 
     def __init__(self, settings: Settings, transport=None, embedder: OllamaProvider | None = None):
         self.settings = settings
-        self._transport = transport  # injectable for tests
-        self.embedder = embedder or OllamaProvider(settings)
+        self._transport = transport
+        self.embedder = embedder or OllamaProvider(settings, transport=transport)
 
     @cached_property
     def client(self):
         import httpx
 
-        timeout = httpx.Timeout(self.settings.openrouter_timeout, connect=10.0)
-        headers = {
-            "Authorization": f"Bearer {self.settings.openrouter_api_key or ''}",
-            "X-Title": "Codebase Intelligence",  # optional attribution header
-        }
+        headers = {"Authorization": f"Bearer {self.settings.openai_api_key or ''}"}
+        timeout = httpx.Timeout(self.settings.openai_timeout, connect=10.0)
         return httpx.Client(
-            base_url=self.settings.openrouter_base_url, timeout=timeout, headers=headers, transport=self._transport
+            base_url=self.settings.openai_base_url, headers=headers, timeout=timeout, transport=self._transport
         )
+
+    @property
+    def _host(self) -> str:
+        return self.settings.openai_base_url.split("//")[-1].split("/")[0]
 
     # -- status ------------------------------------------------------------
     def status(self) -> ProviderStatus:
-        if not self.settings.openrouter_api_key:
-            return ProviderStatus(
-                False,
-                "OPENROUTER_API_KEY is not set. Create a free key at https://openrouter.ai/keys "
-                "and add it to backend/.env.",
-            )
-        embed_status = self.embedder.status(check_generation=False)
-        if not embed_status.ready:
-            return ProviderStatus(False, f"Embeddings use local Ollama. {embed_status.message}")
+        if not self.settings.openai_api_key:
+            return ProviderStatus(False, "Set OPENAI_API_KEY (for OpenRouter, a key from openrouter.ai/keys).")
+        try:
+            installed = self.embedder.installed_models()
+        except ConfigurationError as exc:
+            return ProviderStatus(False, f"Embeddings run on Ollama. {exc.message}")
+        if self.settings.embedding_model not in installed:
+            return ProviderStatus(False, f"Embeddings run on Ollama. Run: ollama pull {self.settings.embedding_model}")
         return ProviderStatus(True)
 
-    # -- embeddings (delegated to Ollama) ----------------------------------
+    # -- embeddings (local) --------------------------------------------------
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self.embedder.embed_documents(texts)
 
     def embed_query(self, text: str) -> list[float]:
         return self.embedder.embed_query(text)
 
-    # -- helpers -----------------------------------------------------------
-    def _payload(self, messages: list[dict], **extra) -> dict:
-        payload = {"model": self.settings.generation_model, "messages": messages, **extra}
-        if self.settings.openrouter_fallback_models:
-            # OpenRouter tries these in order if the main model is rate limited or down.
-            payload["models"] = [self.settings.generation_model, *self.settings.openrouter_fallback_models]
-        return payload
-
-    def _check(self, response) -> None:
-        if response.status_code < 400:
-            return
-        try:
-            message = _openrouter_error_message(response.json())
-        except ValueError:
-            message = response.text
-        if response.status_code == 401:
-            raise ConfigurationError(f"OpenRouter rejected the API key ({message}). Check OPENROUTER_API_KEY.")
-        if response.status_code == 402:
-            raise ConfigurationError(
-                f"OpenRouter says this request needs credits ({message}). "
-                "Use a free model: one ending in :free, or openrouter/free."
-            )
-        raise _OpenRouterHTTPError(response.status_code, f"OpenRouter error {response.status_code}: {message}")
-
-    def _unreachable(self) -> AppError:
-        return AppError(f"Cannot reach OpenRouter at {self.settings.openrouter_base_url}. Check your connection.")
-
-    def _timed_out(self) -> AppError:
-        return AppError(
-            f"OpenRouter took longer than {self.settings.openrouter_timeout}s to answer. "
-            "Try another model or raise OPENROUTER_TIMEOUT."
-        )
-
-    def _post(self, payload: dict) -> dict:
-        import httpx
-
-        try:
-            response = self.client.post("/chat/completions", json=payload)
-        except httpx.ConnectError as exc:
-            raise self._unreachable() from exc
-        except httpx.ReadTimeout as exc:
-            raise self._timed_out() from exc
-        if response.status_code == 404 and "tool" in response.text.lower():
-            raise ToolsUnsupported(self.settings.generation_model)
-        self._check(response)
-        data = response.json()
-        if data.get("error"):
-            code = data["error"].get("code") if isinstance(data["error"], dict) else None
-            raise _OpenRouterHTTPError(
-                code if isinstance(code, int) else 502, f"OpenRouter error: {_openrouter_error_message(data)}"
-            )
-        return data
-
     # -- generation --------------------------------------------------------
+    def _error(self, response) -> Exception:
+        try:
+            body = response.json()
+            message = (body.get("error") or {}).get("message") if isinstance(body, dict) else None
+        except ValueError:
+            message = None
+        message = message or response.text[:300]
+        model = self.settings.generation_model
+        if response.status_code in (401, 403):
+            return ConfigurationError(f"{self._host} rejected the API key ({response.status_code}): {message}")
+        if response.status_code == 404:
+            return ConfigurationError(f"{self._host} has no model '{model}': {message}")
+        return _HTTPStatusError(response.status_code, f"{self._host} error {response.status_code}: {message}")
+
+    def _timeout(self) -> AppError:
+        return AppError(f"{self._host} took longer than {self.settings.openai_timeout}s to answer.")
+
     def stream(self, system: str, history: list[ChatTurn], prompt: str) -> Iterator[str]:
         import httpx
 
         messages = [{"role": "system", "content": system}]
         messages += [{"role": t.role, "content": t.content} for t in history]
         messages.append({"role": "user", "content": prompt})
-        payload = self._payload(messages, stream=True, temperature=0.2)
+        payload = {"model": self.settings.generation_model, "messages": messages, "stream": True, "temperature": 0.2}
 
         def open_stream():
             request = self.client.build_request("POST", "/chat/completions", json=payload)
@@ -550,67 +507,77 @@ class OpenRouterProvider:
             if response.status_code >= 400:
                 response.read()
                 response.close()
-                self._check(response)
+                raise self._error(response)
             return response
 
         try:
-            # Retry only while opening the stream: free models are often rate limited (429).
-            response = with_retries(open_stream)
-            try:
-                for line in response.iter_lines():
-                    # Server-sent events: "data: {...}"; lines starting with ":" are keep-alives.
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[len("data:") :].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(data)
-                    except ValueError:
-                        continue
-                    if event.get("error"):
-                        raise AppError(f"OpenRouter error: {_openrouter_error_message(event)}")
-                    for choice in event.get("choices") or []:
-                        content = (choice.get("delta") or {}).get("content")
-                        if content:
-                            yield content
-            finally:
-                response.close()
-        except httpx.ConnectError as exc:
-            raise self._unreachable() from exc
-        except httpx.ReadTimeout as exc:
-            raise self._timed_out() from exc
+            response = with_retries(open_stream, attempts=4)
+        except httpx.TimeoutException as exc:
+            raise self._timeout() from exc
+        try:
+            for line in response.iter_lines():
+                if not line.startswith("data:"):
+                    continue  # blank lines and ": keep-alive" comments
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                event = json.loads(data)
+                if event.get("error"):
+                    raise AppError(f"{self._host} error: {event['error'].get('message', event['error'])}")
+                for choice in event.get("choices") or []:
+                    content = (choice.get("delta") or {}).get("content")
+                    if content:
+                        yield content
+        except httpx.TimeoutException as exc:
+            raise self._timeout() from exc
+        finally:
+            response.close()
 
     def chat_tools(self, system: str, messages: list[AgentMessage], tools: list[ToolSpec]) -> AgentReply:
-        payload = self._payload(
-            _openai_tool_messages(system, messages),
-            tools=[
+        import httpx
+
+        payload = {
+            "model": self.settings.generation_model,
+            "messages": _openai_tool_messages(system, messages),
+            "tools": [
                 {
                     "type": "function",
                     "function": {"name": t.name, "description": t.description, "parameters": t.parameters},
                 }
                 for t in tools
             ],
-            temperature=0.1,
-        )
-        data = with_retries(lambda: self._post(payload))
-        choices = data.get("choices") or []
-        message = (choices[0].get("message") if choices else None) or {}
+            "temperature": 0.1,
+        }
+
+        def call():
+            response = self.client.post("/chat/completions", json=payload)
+            if response.status_code >= 400:
+                if response.status_code in (400, 404) and "tool" in response.text.lower():
+                    raise ToolsUnsupported(self.settings.generation_model)
+                raise self._error(response)
+            return response.json()
+
+        try:
+            data = with_retries(call, attempts=4)
+        except httpx.TimeoutException as exc:
+            raise self._timeout() from exc
+        if data.get("error"):
+            raise AppError(f"{self._host} error: {data['error'].get('message', data['error'])}")
+        message = ((data.get("choices") or [{}])[0]).get("message") or {}
         calls = []
-        for i, call in enumerate(message.get("tool_calls") or []):
-            fn = call.get("function") or {}
+        for i, call_ in enumerate(message.get("tool_calls") or []):
+            fn = call_.get("function") or {}
             args = fn.get("arguments") or {}
             if isinstance(args, str):
                 try:
                     args = json.loads(args) if args.strip() else {}
                 except ValueError:
                     args = {}
-            calls.append(ToolCall(id=call.get("id") or f"call_{i}", name=fn.get("name", ""), arguments=args))
+            calls.append(ToolCall(id=call_.get("id") or f"call_{i}", name=fn.get("name", ""), arguments=args))
         return AgentReply(text=message.get("content") or "", tool_calls=calls)
 
 
 def _openai_tool_messages(system: str, messages: list[AgentMessage]) -> list[dict]:
-    """Agent history in the OpenAI chat format that OpenRouter accepts."""
     out: list[dict] = [{"role": "system", "content": system}]
     for m in messages:
         if m.role == "assistant":
@@ -622,15 +589,15 @@ def _openai_tool_messages(system: str, messages: list[AgentMessage]) -> list[dic
                 ]
             out.append(entry)
         elif m.role == "tool":
-            out.append({"role": "tool", "tool_call_id": m.tool_call_id or "", "content": m.content})
+            out.append({"role": "tool", "content": m.content, "tool_call_id": m.tool_call_id or ""})
         else:
             out.append({"role": "user", "content": m.content})
     return out
 
 
-def build_provider(settings: Settings) -> GeminiProvider | OllamaProvider | OpenRouterProvider:
+def build_provider(settings: Settings) -> GeminiProvider | OllamaProvider | OpenAICompatibleProvider:
     if settings.provider == "gemini":
         return GeminiProvider(settings)
-    if settings.provider == "openrouter":
-        return OpenRouterProvider(settings)
+    if settings.provider == "openai":
+        return OpenAICompatibleProvider(settings)
     return OllamaProvider(settings)

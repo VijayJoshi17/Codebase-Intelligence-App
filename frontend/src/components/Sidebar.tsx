@@ -29,7 +29,7 @@ export function toRepoUrl(value: string): string | null {
   if (SHORTHAND_PATTERN.test(v)) return `https://github.com/${v}`;
   return REPO_URL_PATTERN.test(v) ? v : null;
 }
-const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter" };
+const PROVIDER_LABELS: Record<string, string> = { ollama: "Ollama", gemini: "Gemini", openai: "API" };
 
 export function Sidebar({ repos, loading, selectedId, onSelect, onIndex, onDelete, onReindex, open, onClose, disabled, health }: Props) {
   const [url, setUrl] = useState("");

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-_CITATION_RE = re.compile(r"`([\w@~.+/-]+\.\w+):(\d+)(?:\s*[-–]\s*(\d+))?`")
+_CITATION_RE = re.compile(r"`([\w@~.+/-]+\.\w+)(?::(\d+)(?:\s*[-–]\s*(\d+))?)?`")
 
 
 def ranked_files(paths: list[str]) -> list[str]:
@@ -38,9 +38,15 @@ def reciprocal_rank(found: list[str], expected: list[str]) -> float:
 
 
 def extract_citations(answer: str) -> list[tuple[str, int, int]]:
-    """``path:start-end`` citations written in backticks, as the prompts ask for."""
+    """``path:start-end`` citations written in backticks, as the prompts ask for.
+
+    A bare ``path`` (smaller models often leave out the lines) is returned with lines ``0, 0``.
+    """
     out = []
     for path, start, end in _CITATION_RE.findall(answer):
+        if not start:
+            out.append((path, 0, 0))
+            continue
         a, b = int(start), int(end or start)
         out.append((path, min(a, b), max(a, b)))
     return out
@@ -50,11 +56,15 @@ def citation_check(citations: list[tuple[str, int, int]], file_lengths: dict[str
     """Resolve cited paths against the repository.
 
     Returns the cited repository files and the number of invalid citations (a file that
-    doesn't exist, or a line range past the end of the file).
+    doesn't exist, or a line range past the end of the file). A bare path counts as a citation
+    when it names a repository file; otherwise it is just a mention (`setup.cfg`, `x.y`) and is
+    ignored rather than counted as invalid.
     """
     cited, invalid = [], 0
-    for path, _start, end in citations:
+    for path, start, end in citations:
         match = next((p for p in file_lengths if _matches(p, path)), None)
+        if start == 0 and match is None:
+            continue
         if match is None or end > file_lengths[match]:
             invalid += 1
         if match:

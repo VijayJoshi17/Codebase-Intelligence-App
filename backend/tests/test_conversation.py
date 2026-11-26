@@ -96,6 +96,9 @@ def test_deep_mode_gets_the_standalone_question(client, services):
     services.generator.rewrite_reply = "How does authenticate_user check the password?"
     events = _chat(client, repo["id"], "How does that one check it?", HISTORY, mode="deep")
     assert events[0]["type"] == "rewrite"
-    # The fake generator has no tools, so the agent falls back to one search with the standalone question.
-    step = next(e for e in events if e["type"] == "step")["step"]
-    assert "authenticate_user" in json.dumps(step)
+    # Deep mode's seed search uses the standalone question, so it finds the function "that one" meant.
+    sources = next(e for e in events if e["type"] == "sources")["sources"]
+    assert sources[0]["symbol"] == "authenticate_user"
+    # ...and the agent is told what the follow-up refers to.
+    prompts = [c["prompt"] for c in services.generator.calls]
+    assert any("this asks: How does authenticate_user check the password?" in p for p in prompts)
