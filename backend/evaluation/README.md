@@ -16,6 +16,7 @@ python -m evaluation                                         # make eval
 
 # Options
 python -m evaluation --datasets ky --systems graphrag,deep --limit 5
+python -m evaluation --retrieval-only --expand   # retrieval with query expansion (needs the chat model)
 python -m evaluation --help
 ```
 
@@ -57,6 +58,7 @@ setting `LLM_PROVIDER`/`GENERATION_MODEL` for a separate run.
 | --- | --- | --- | --- |
 | `itsdangerous` | pallets/itsdangerous @ 2.2.0 | Python | 15 |
 | `ky` | sindresorhus/ky @ v2.2.0 | TypeScript | 15 |
+| `chi` | go-chi/chi @ v5.5.0 | Go | 15 |
 
 Questions cover four kinds: *locate* (where is X), *explain* (how does X work), *trace* (what
 happens when, across functions) and *architecture* (how is the project organised). Each lists
@@ -64,7 +66,35 @@ the files that answer it, a reference answer written from the source at that ver
 terms. To add a dataset, copy one of the JSON files in `datasets/`, pin a tag, and run
 `python -m evaluation --datasets yourfile.json`.
 
+Retrieval-only runs need no LLM: query expansion, which is on in the app by default, is used in a
+retrieval-only run only with `--expand`. Full runs (with `fast`/`deep`) follow `EXPAND_QUERIES`.
+
 ## Results so far
+
+### Three datasets, local MiniLM embeddings
+
+The `chi` dataset (Go) was added to check that the defaults chosen on the first two repositories
+hold up on code they weren't tuned on. Its 15 questions have more locate (5) and architecture (2)
+questions than the first two sets, since those were the weakest kinds. Retrieval only, local
+MiniLM embeddings, no query expansion. Report:
+[`retrieval-minilm-3-datasets.md`](reports/retrieval-minilm-3-datasets.md).
+
+| `graphrag` (Fast mode retrieval) | File recall | Hit@5 | MRR | chi | itsdangerous | ky | architecture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First run | 92% | 91% | 0.78 | 89% | 100% | 87% | 83% |
+| `_examples/` and `testdata/` treated as examples/tests | **93%** | **93%** | **0.80** | **91%** | 100% | 87% | **92%** |
+
+On chi, GraphRAG retrieval found 91% of expected files against 52% for embeddings alone and 69%
+for hybrid search, so the graph layers carry over to a language none of the tuning used. The
+first run also found a bug the earlier datasets couldn't: chi keeps its example programs in
+`_examples/`, which the test/docs/examples rule didn't match (it only knew `examples/`), so example
+code crowded out the router in four questions and skewed the repo map. Folder names may now
+start with an underscore, and Go's `testdata/` counts as test data.
+
+Still missed: chi-07 ("how is a route parameter with a regular expression matched?"), where the
+code says `regexp`/`rex` rather than "regular expression", and ky-07. Both are the vocabulary gaps
+query expansion is for; it couldn't be measured on chi yet because no chat model was available
+when this ran.
 
 ### Locate questions: constants, name boost, query expansion
 

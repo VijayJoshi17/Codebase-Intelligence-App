@@ -1,0 +1,129 @@
+{
+  "name": "chi",
+  "repo": "go-chi/chi",
+  "revision": "v5.5.0",
+  "language": "go",
+  "description": "Go HTTP router with a radix-tree mux and a middleware package (about 4,500 lines in 36 non-test Go files).",
+  "questions": [
+    {
+      "id": "chi-01",
+      "category": "locate",
+      "question": "Where is the default list of content types that the Compress middleware compresses?",
+      "expected_files": ["middleware/compress.go"],
+      "reference": "defaultCompressibleContentTypes in middleware/compress.go: text/html, text/css, text/plain, text/javascript, text/markdown, text/csv, text/vtt, application/javascript, application/x-javascript, application/json, application/atom+xml, application/rss+xml, application/xml, text/xml and image/svg+xml. NewCompressor uses it when no types are passed.",
+      "must_mention": ["text/html", "application/json", "NewCompressor"]
+    },
+    {
+      "id": "chi-02",
+      "category": "locate",
+      "question": "Where is the request ID header name defined, and what is its default value?",
+      "expected_files": ["middleware/request_id.go"],
+      "reference": "RequestIDHeader in middleware/request_id.go, an exported variable defaulting to \"X-Request-Id\". The RequestID middleware reuses that header's value if present, otherwise generates \"<hostname>/<random>-<counter>\".",
+      "must_mention": ["X-Request-Id", "RequestIDHeader"]
+    },
+    {
+      "id": "chi-03",
+      "category": "locate",
+      "question": "Where are HTTP methods mapped to chi's internal method types, and how can a custom method be added?",
+      "expected_files": ["tree.go"],
+      "reference": "methodMap in tree.go maps method names (CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, QUERY, TRACE) to methodTyp bit flags, with reverseMethodMap for the reverse. RegisterMethod adds a custom method: it upper-cases the name, assigns the next bit (2 << n), records it in both maps and adds it to mALL; it panics past the integer size.",
+      "must_mention": ["methodMap", "RegisterMethod", "mALL"]
+    },
+    {
+      "id": "chi-04",
+      "category": "locate",
+      "question": "Where does chi decide what to respond when a route exists but not for the request's HTTP method?",
+      "expected_files": ["mux.go", "tree.go"],
+      "reference": "During findRoute in tree.go, when a leaf node matches the path but has no handler for the method, the node's other methods are collected into rctx.methodsAllowed and rctx.methodNotAllowed is set. Mux.routeHTTP in mux.go then calls MethodNotAllowedHandler, which uses a custom handler if set or methodNotAllowedHandler: it adds an Allow header for each allowed method and writes 405.",
+      "must_mention": ["405", "Allow", "methodsAllowed"]
+    },
+    {
+      "id": "chi-05",
+      "category": "locate",
+      "question": "Which middleware returns a 504 to the client when a request takes too long, and how?",
+      "expected_files": ["middleware/timeout.go"],
+      "reference": "Timeout in middleware/timeout.go wraps the request context with context.WithTimeout. After the next handler returns, a deferred function cancels the context and, if ctx.Err() is context.DeadlineExceeded, writes 504 Gateway Timeout. Handlers must watch ctx.Done() themselves; the middleware doesn't interrupt them.",
+      "must_mention": ["504", "context.WithTimeout", "DeadlineExceeded"]
+    },
+    {
+      "id": "chi-06",
+      "category": "explain",
+      "question": "How does the Throttle middleware limit concurrent requests, and what happens when the backlog is full?",
+      "expected_files": ["middleware/throttle.go"],
+      "reference": "ThrottleWithOpts creates two buffered token channels: tokens (Limit) for requests being processed and backlogTokens (Limit + BacklogLimit) for requests allowed to wait. A request first takes a backlog token; if none is free it is rejected immediately with \"Server capacity exceeded.\" Holding a backlog token, it takes a processing token, waiting up to BacklogTimeout (60 s for Throttle). Timing out or a canceled context is also rejected. Rejections use StatusCode, default 429, with an optional Retry-After header from RetryAfterFn.",
+      "must_mention": ["backlog", "tokens", "429"]
+    },
+    {
+      "id": "chi-07",
+      "category": "explain",
+      "question": "How does the router match a route parameter with a regular expression, like {id:[0-9]+}?",
+      "expected_files": ["tree.go"],
+      "reference": "patNextSegment in tree.go splits {key:pattern} into the key and the regexp, marks the segment ntRegexp and anchors the pattern with ^ and $. addChild compiles it with regexp.Compile (panicking on an invalid pattern) and stores it on the node. In findRoute, regexp nodes take the path up to the next delimiter (the node's tail byte) and only match if rex.MatchString accepts that segment.",
+      "must_mention": ["ntRegexp", "regexp", "MatchString"]
+    },
+    {
+      "id": "chi-08",
+      "category": "explain",
+      "question": "How does the Recoverer middleware handle a panic in a handler?",
+      "expected_files": ["middleware/recoverer.go"],
+      "reference": "Recoverer defers a recover(). http.ErrAbortHandler is re-panicked so the response is aborted without logging. Otherwise it logs the panic with the request's log entry (GetLogEntry) if there is one, or prints a formatted stack with PrintPrettyStack, and writes 500 Internal Server Error unless the request is a connection upgrade.",
+      "must_mention": ["recover", "500", "ErrAbortHandler"]
+    },
+    {
+      "id": "chi-09",
+      "category": "explain",
+      "question": "Why does chi panic if Use is called after routes have been added?",
+      "expected_files": ["mux.go"],
+      "reference": "The Mux builds its handler (the middleware stack chained around routeHTTP) once, through updateRouteHandler, when the first route is registered in handle() or when With() is first called. Use checks mx.handler and panics with \"all middlewares must be defined before routes on a mux\" because middlewares added later wouldn't be part of the already-built chain. Group/With can still add inline middlewares for later routes.",
+      "must_mention": ["updateRouteHandler", "handler", "routeHTTP"]
+    },
+    {
+      "id": "chi-10",
+      "category": "explain",
+      "question": "How does chi compose a list of middlewares so that the first one runs first?",
+      "expected_files": ["chain.go"],
+      "reference": "chain() in chain.go wraps the endpoint with the last middleware first and then loops backwards, so middlewares[0] ends up outermost and runs first. Chain(...) returns a Middlewares slice whose Handler/HandlerFunc methods build a ChainHandler holding the endpoint, the composed chain and the middlewares.",
+      "must_mention": ["chain", "ChainHandler", "endpoint"]
+    },
+    {
+      "id": "chi-11",
+      "category": "trace",
+      "question": "What happens from the moment a request reaches Mux.ServeHTTP until the route handler runs?",
+      "expected_files": ["mux.go", "tree.go"],
+      "reference": "ServeHTTP returns the not-found handler if no routes exist. If the request already has a routing Context (from a parent router) it just runs mx.handler. Otherwise it takes a Context from the sync.Pool, resets it, stores it in the request context under RouteCtxKey and runs mx.handler: the middleware stack wrapped around routeHTTP. routeHTTP works out the path (RoutePath or the URL path) and method, calls tree.FindRoute, which walks the radix tree and records URL params and the route pattern, sets them on the request with SetPathValue and r.Pattern, and calls the handler. Otherwise it responds 405 or 404. Afterwards the Context goes back to the pool.",
+      "must_mention": ["sync.Pool", "routeHTTP", "FindRoute"]
+    },
+    {
+      "id": "chi-12",
+      "category": "trace",
+      "question": "How does a request reach a sub-router that was attached with Mount?",
+      "expected_files": ["mux.go"],
+      "reference": "Mount registers a mountHandler on pattern, pattern/ and the wildcard pattern/* (marking the node with the sub-router's routes). When the parent's tree matches the wildcard, mountHandler sets rctx.RoutePath to the remaining path from the * parameter (nextRoutePath), clears that wildcard URL param, and calls the sub-router's ServeHTTP. Because the request already has a routing Context, the sub-router runs its own middleware stack and routeHTTP on the shortened RoutePath.",
+      "must_mention": ["mountHandler", "RoutePath", "nextRoutePath"]
+    },
+    {
+      "id": "chi-13",
+      "category": "trace",
+      "question": "How does the GetHead middleware make HEAD requests work for routes that only define GET?",
+      "expected_files": ["middleware/get_head.go", "mux.go"],
+      "reference": "For HEAD requests, GetHead uses a temporary route context and rctx.Routes.Match to check whether a HEAD route exists. If not, it sets rctx.RouteMethod to GET and rctx.RoutePath to the path and continues. Mux.routeHTTP uses RouteMethod instead of r.Method when it's set, so the GET handler is found and served while the request itself stays a HEAD request.",
+      "must_mention": ["Match", "RouteMethod", "GET"]
+    },
+    {
+      "id": "chi-14",
+      "category": "architecture",
+      "question": "How is the chi source code organised?",
+      "expected_files": ["chi.go", "mux.go", "tree.go"],
+      "reference": "chi.go defines the Router and Routes interfaces and NewRouter. mux.go implements Mux: registering routes, Use/With/Group/Route/Mount, NotFound/MethodNotAllowed and ServeHTTP/routeHTTP. tree.go is the radix tree (node, InsertRoute, FindRoute, method types, Walk). context.go has the routing Context and URLParam helpers, chain.go composes middlewares, and the middleware/ package holds optional middlewares (Logger, Recoverer, Timeout, Throttle, Compress, RequestID and others).",
+      "must_mention": ["Router", "Mux", "middleware"]
+    },
+    {
+      "id": "chi-15",
+      "category": "architecture",
+      "question": "What are the main parts of chi's routing and how do they fit together?",
+      "expected_files": ["mux.go", "tree.go", "context.go"],
+      "reference": "Mux (mux.go) is the http.Handler: it holds the middleware stack and a radix tree of nodes (tree.go) that store endpoints per HTTP method for static, parameter, regexp and catch-all segments. Each request gets a routing Context (context.go), pooled by the Mux, that carries the route path and method, URL params and matched route patterns across mounted sub-routers; handlers read params with URLParam.",
+      "must_mention": ["Mux", "node", "Context"]
+    }
+  ]
+}

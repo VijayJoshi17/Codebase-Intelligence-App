@@ -286,3 +286,21 @@ def test_tests_and_docs_are_down_weighted_unless_asked_for(settings, tmp_path):
         services.indexer.shutdown()
     assert source_first[0].chunk.path == "lib/parse.py"
     assert tests_first[0].chunk.path == "tests/test_parse.py"
+
+
+def test_secondary_paths_across_ecosystems():
+    from app.services.paths import is_secondary_path
+
+    for path in [
+        "_examples/rest/main.go",
+        "pkg/testdata/fixture.json",
+        "tests/test_api.py",
+        "docs/guide.md",
+        "src/app.spec.ts",
+        "mux_test.go",
+        "examples/basic.rs",
+        "README.md",
+    ]:
+        assert is_secondary_path(path), path
+    for path in ["mux.go", "middleware/compress.go", "src/_internal/core.py", "pkg/latest/handler.go"]:
+        assert not is_secondary_path(path), path

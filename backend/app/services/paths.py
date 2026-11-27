@@ -6,8 +6,11 @@ import re
 
 # Tests and docs repeat the vocabulary of the code they describe, so they tend to crowd out the
 # source that actually answers a question. They are down-weighted unless the question asks for them.
+# Folder names may carry a leading underscore (chi's `_examples/`, Go tools skip `_dirs`), and Go
+# keeps fixtures in `testdata/`.
 _SECONDARY_PATH_RE = re.compile(
-    r"(^|/)(tests?|__tests__|spec|specs|test-d|docs?|examples?)/|(^|/)test_[^/]*$|[._-](test|spec)\.\w+$|\.(md|rst|txt)$",
+    r"(^|/)_?(tests?|__tests__|testdata|spec|specs|test-d|docs?|examples?)/"
+    r"|(^|/)test_[^/]*$|[._-](test|spec)\.\w+$|\.(md|rst|txt)$",
     re.I,
 )
 _WANTS_SECONDARY_RE = re.compile(

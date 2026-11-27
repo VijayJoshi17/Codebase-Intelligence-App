@@ -325,14 +325,14 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 
 ## Benchmark
 
-`backend/evaluation/` measures retrieval and answer quality on pinned open-source repositories (30 questions so far, Python and TypeScript). It compares embeddings only, hybrid search, GraphRAG, Fast mode and Deep mode. See [backend/evaluation/README.md](backend/evaluation/README.md).
+`backend/evaluation/` measures retrieval and answer quality on pinned open-source repositories (45 questions so far, in Python, TypeScript and Go). It compares embeddings only, hybrid search, GraphRAG, Fast mode and Deep mode. See [backend/evaluation/README.md](backend/evaluation/README.md).
 
 ```bash
 make eval-retrieval   # retrieval only, no LLM needed
 make eval             # retrieval + answers + LLM judge, with your configured models
 ```
 
-Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only, 88% with hybrid search + GraphRAG + repo map, and 95% with query expansion (Hit@5 97%, written by a local 3B model). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%, and the repo map raised it to 77% and architecture questions from 54% to 100% (only two such questions so far). Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
+Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only, 88% with hybrid search + GraphRAG + repo map, and 95% with query expansion (Hit@5 97%, written by a local 3B model). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%, and the repo map raised it to 77% and architecture questions from 54% to 100% (only two such questions so far). Across all three repositories, including Go, Fast mode retrieval finds 93% of expected files with the small local MiniLM embeddings (92% on architecture questions). Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
 
 ## Development
 
