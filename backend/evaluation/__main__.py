@@ -106,6 +106,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-judge", action="store_true", help="Skip LLM grading of answers")
     parser.add_argument(
+        "--expand",
+        action="store_true",
+        help="Use query expansion (needs the chat model) even when only retrieval systems run",
+    )
+    parser.add_argument(
         "--judge-model",
         default=None,
         help="Grade answers with this model instead of the chat model, so different chat models share one judge",
@@ -146,6 +151,14 @@ def main(argv: list[str] | None = None) -> int:
         systems = [s for s in systems if s in RETRIEVAL_SYSTEMS]
     if not systems:
         parser.error("nothing to run")
+
+    # Query expansion needs the chat model. Retrieval-only runs stay LLM-free unless --expand asks
+    # for it; full runs follow EXPAND_QUERIES like the app.
+    if args.expand:
+        expand_ok, expand_message = generation_status(settings)
+        if not expand_ok:
+            parser.error(f"--expand needs the chat model, which is unavailable: {expand_message}")
+    settings = replace(settings, expand_queries=args.expand or (llm_ok and settings.expand_queries))
 
     services = build_benchmark_services(settings, args.embedder, with_llm=llm_ok)
     judge = None

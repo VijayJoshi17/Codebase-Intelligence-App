@@ -200,3 +200,42 @@ def test_regrade_grades_saved_answers_with_another_judge(tmp_path, settings, mon
     regraded = json.loads(out.read_text())
     assert regraded["results"][0]["judge_score"] == 1.0
     assert regraded["meta"]["judge"].endswith(settings.generation_model)
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("argv", "llm_up", "expected"),
+    [
+        (["--retrieval-only"], True, False),  # retrieval-only runs stay LLM-free...
+        (["--retrieval-only", "--expand"], True, True),  # ...unless asked
+        (["--systems", "graphrag,fast"], True, True),  # full runs follow EXPAND_QUERIES (on)
+    ],
+)
+def test_query_expansion_in_benchmark_runs(monkeypatch, tmp_path, argv, llm_up, expected):
+    import evaluation.__main__ as cli
+
+    seen = {}
+
+    def capture(settings, embedder, with_llm):
+        seen["expand"] = settings.expand_queries
+        raise _Stop
+
+    monkeypatch.setenv("EXPAND_QUERIES", "true")
+    cli.get_settings.cache_clear()
+    monkeypatch.setattr(cli, "generation_status", lambda s: (llm_up, None if llm_up else "down"))
+    monkeypatch.setattr(cli, "build_benchmark_services", capture)
+    with pytest.raises(_Stop):
+        cli.main([*argv, "--datasets", "chi", "--data-dir", str(tmp_path)])
+    cli.get_settings.cache_clear()
+    assert seen["expand"] is expected
+
+
+def test_expand_needs_the_chat_model(monkeypatch, tmp_path):
+    import evaluation.__main__ as cli
+
+    monkeypatch.setattr(cli, "generation_status", lambda s: (False, "Ollama is not running"))
+    with pytest.raises(SystemExit):
+        cli.main(["--retrieval-only", "--expand", "--data-dir", str(tmp_path)])
