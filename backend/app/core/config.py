@@ -96,6 +96,11 @@ class Settings:
     # (see app/services/reranker.py). Downloaded from Hugging Face on first use.
     reranker: str = field(default_factory=lambda: os.environ.get("RERANKER", "none").strip().lower())
     rerank_pool: int = field(default_factory=lambda: _int("RERANK_POOL", 25))
+    # Query expansion: the model guesses identifiers the answering code likely contains, which are
+    # searched along with the question. One extra model call per question.
+    expand_queries: bool = field(
+        default_factory=lambda: os.environ.get("EXPAND_QUERIES", "true").strip().lower() not in {"0", "false", "no"}
+    )
     max_related_chunks: int = field(default_factory=lambda: _int("MAX_RELATED_CHUNKS", 2))
     # Score multiplier for tests, docs and examples when the question isn't about them (1.0 = off).
     secondary_file_weight: float = field(default_factory=lambda: _float("SECONDARY_FILE_WEIGHT", 0.5))

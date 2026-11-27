@@ -13,6 +13,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Agentic RAG (Deep mode)**: an agent researches before answering. It searches the code, looks up symbols, reads line ranges, follows callers and callees, and lists modules, deciding each next step from what it found. Every step streams into the answer as a clickable trace. Fast mode (one GraphRAG pass) stays the default.
 - **GraphRAG**: a knowledge graph of the code's functions, classes and methods, connected by *calls*, *contains* and *imports*. It's split into modules (communities) with Louvain clustering, and each module gets an LLM-written summary. Specific questions walk the call graph around the symbols involved (local search). Broad questions use the module summaries (global search) and the repo map.
 - **Repo map**: the most central files and their key classes and functions, ranked with PageRank over imports and calls (as in [aider](https://aider.chat/docs/repomap.html)). Broad questions like "how is this organised?" get the central files' code and the map. See [Repo map](#repo-map).
+- **Query expansion**: before searching, the model guesses the identifiers the answering code likely contains ("default retry settings" → `defaultRetryOptions`), which are searched with the question. See [Query expansion](#query-expansion).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
@@ -52,7 +53,8 @@ From the outline (following the split-then-merge idea of [cAST, Zhang et al., 20
 - each function or class becomes one chunk, including its doc comment, decorators and annotations;
 - a class too big for one chunk becomes a header chunk (signature, docstring, fields) plus one chunk per method;
 - a function too big for one chunk is split into windows that break on blank lines;
-- module-level code between definitions (imports, constants) is grouped;
+- top-level constants (`const defaultRetryOptions = {...}`, `DEFAULTS = {...}`, Rust `const`/`static`, Go `const`/`var`) are definitions too, kept whole, and linked to the code that uses them ("uses" edges in the graph); in tests, docs and examples they stay part of the surrounding code;
+- other module-level code between definitions (imports) is grouped;
 - tiny neighbouring definitions of the same kind (one-line getters) share a chunk, so search doesn't see hundreds of two-line pieces.
 
 Each code chunk also carries a **context line**, its enclosing class and signature, for example `class Signer(SigningAlgorithm) › def sign(self, value)`. It is embedded and keyword-indexed with the chunk, so a piece of a long method still says what it belongs to. This is a cheap, LLM-free form of Anthropic's [contextual retrieval](https://www.anthropic.com/news/contextual-retrieval).
@@ -78,6 +80,14 @@ Measured with `nomic-embed-text` on CPU on `pallets/itsdangerous` (179 chunks): 
 The model sees the last few messages (`HISTORY_TURNS`), but code search only sees the text it's given. A follow-up like "how is error handling done in *that*?" would search for error handling in general. So before searching, the model rewrites a follow-up into a standalone question using the conversation, for example "How is error handling done in the `WebSearchAgent` class in `app/agents/web_search.py`?". The rewrite and the user's own wording are searched together, which retrieves better than either alone, and the answer still responds to what was actually asked. The question card shows "Understood as …" whenever a question was rewritten.
 
 First questions are never rewritten. If the rewrite fails or looks wrong, the original question is used. The rewrite costs one short model call per follow-up; `REWRITE_FOLLOWUPS=false` turns it off.
+
+## Query expansion
+
+Questions and code often use different words: "where are the default retry settings defined?" is answered by `const defaultRetryOptions = {...}`. Keyword search only matches words that appear in the code, and the embedding model only partly bridges the gap. So before searching, the model lists identifiers and terms the answering code is likely to contain (it doesn't answer the question), and those are searched together with the question (`services/query_expansion.py`). This is the code-search form of query expansion / [HyDE](https://arxiv.org/abs/2212.10496). The question card shows the terms under "Also searched".
+
+It costs one short model call per question (about 1 to 2 seconds on OpenRouter, several seconds with a small local model on CPU), and on OpenRouter's free tier it uses part of the daily request limit. Results are cached per question, and if the call fails the question is searched as asked. `EXPAND_QUERIES=false` turns it off.
+
+In the benchmark, with the small local `llama3.2:3b` writing the terms, it raised file recall from 88% to 95%, Hit@5 from 90% to 97% and MRR from 0.76 to 0.84; locate questions went from 71% to 86%. Keyword search also counts a definition's name more than its body (`defaultRetryOptions` matching "default retry" is stronger evidence than a doc comment mentioning "default").
 
 ## Repo map
 
@@ -155,6 +165,7 @@ backend/
       community_summaries.py  LLM titles/summaries for communities
       llm.py              Embedder/Generator interfaces + Ollama, Gemini and OpenAI-compatible providers
       conversation.py     Rewrites follow-up questions into standalone ones before retrieval
+      query_expansion.py  Guesses likely identifiers for a question (searched with it)
       vector_store.py     ChromaDB (cosine) persistence
       keyword_search.py   BM25 for code identifiers
       retrieval.py        Hybrid search + GraphRAG local and global search
@@ -284,6 +295,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `TYPE_FILE_WEIGHT` | `0.5` | Down-weights type definitions (`types/`, `*.d.ts`, `*.pyi`) unless the question is about types (`1.0` = off) |
 | `AGENT_MAX_STEPS` | `6` | Tool calls the Deep mode agent may make per question |
 | `RERANKER` | `none` | Cross-encoder that re-orders search results: `minilm`, `mxbai`, `jina` or `bge` (ONNX, downloaded on first use). Off because it lowered recall in the benchmark |
+| `EXPAND_QUERIES` | `true` | Let the model guess likely identifiers and search them with the question (one extra model call per question; see [Query expansion](#query-expansion)) |
 | `REWRITE_FOLLOWUPS` | `true` | Rewrite follow-up questions into standalone ones before searching (see [Conversations](#conversations)) |
 | `HISTORY_TURNS` | `6` | Earlier messages the model sees |
 
@@ -320,7 +332,7 @@ make eval-retrieval   # retrieval only, no LLM needed
 make eval             # retrieval + answers + LLM judge, with your configured models
 ```
 
-Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only and 88% with hybrid search + GraphRAG + repo map (Hit@5 90%). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%, and the repo map raised it to 77% and architecture questions from 54% to 100% (only two such questions so far). Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
+Current retrieval results with `nomic-embed-text`: file recall 64% with embeddings only, 88% with hybrid search + GraphRAG + repo map, and 95% with query expansion (Hit@5 97%, written by a local 3B model). Syntax-aware chunking raised recall on the TypeScript repo from 66% to 72%, and the repo map raised it to 77% and architecture questions from 54% to 100% (only two such questions so far). Cross-encoder rerankers were tested and lowered recall, so they are off by default (`RERANKER`).
 
 ## Development
 

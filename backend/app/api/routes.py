@@ -184,7 +184,10 @@ def _sources_event(record: RepoRecord, retrieval: Retrieval) -> str:
         for r in retrieval.chunks
     ]
     modules = [_module_out(c).model_dump() for c in retrieval.communities]
-    return json.dumps({"type": "sources", "sources": sources, "modules": modules}) + "\n"
+    event = {"type": "sources", "sources": sources, "modules": modules}
+    if retrieval.expansion:
+        event["expansion"] = retrieval.expansion  # code terms searched along with the question
+    return json.dumps(event) + "\n"
 
 
 @router.post("/repos/{repo_id}/chat")

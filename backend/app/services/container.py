@@ -10,6 +10,7 @@ from app.services.graph import GraphStore
 from app.services.indexer import Indexer
 from app.services.knowledge_graph import KnowledgeGraphStore
 from app.services.llm import Embedder, Generator, ProviderStatus, build_provider
+from app.services.query_expansion import QueryExpander
 from app.services.registry import RepoRegistry
 from app.services.retrieval import Retriever
 from app.services.vector_store import VectorStore
@@ -48,7 +49,7 @@ def build_services(
     store = VectorStore(settings.chroma_dir)
     graphs = GraphStore(settings.graph_dir)
     knowledge = KnowledgeGraphStore(settings.graph_dir)
-    retriever = Retriever(settings, store, graphs, embedder, knowledge)
+    retriever = Retriever(settings, store, graphs, embedder, knowledge, expander=QueryExpander(generator))
     indexer_kwargs = {"clone": clone} if clone else {}
     indexer = Indexer(
         settings,

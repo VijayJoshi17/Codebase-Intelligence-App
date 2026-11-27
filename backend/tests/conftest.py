@@ -106,6 +106,7 @@ def settings(tmp_path: Path) -> Settings:
         generation_model_override=None,
         embedding_model_override=None,
         embedding_batch_size=3,
+        expand_queries=False,  # tests that use query expansion turn it on themselves
     )
 
 

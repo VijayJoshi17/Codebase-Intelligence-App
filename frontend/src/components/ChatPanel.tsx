@@ -139,6 +139,11 @@ export function ChatPanel({ repo }: { repo: Repo }) {
                           <span className="muted">Understood as</span> {answer.rewrite}
                         </p>
                       )}
+                      {answer?.expansion && (
+                        <p className="question-rewrite mono" title="Code terms the model guessed and searched along with the question">
+                          <span className="muted">Also searched</span> {answer.expansion}
+                        </p>
+                      )}
                     </div>
                     {answer && (
                       <div className="answer">

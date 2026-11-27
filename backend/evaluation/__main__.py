@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         "revisions": {d.name: f"{d.repo}@{d.revision}" for d in datasets},
         "embedder": embedder_label,
         "reranker": settings.reranker,
+        "expansion": f"{settings.provider}: {settings.generation_model}" if settings.expand_queries else "off",
         "generator": f"{settings.provider}: {settings.generation_model}" if llm_ok else "none (retrieval only)",
         "judge": f"{settings.provider}: {judge_settings.generation_model}" if judge else "none",
         "systems": systems,
