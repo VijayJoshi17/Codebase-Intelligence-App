@@ -491,6 +491,7 @@ class Agent:
         kg: KnowledgeGraph | None,
         graph: Graph,
         standalone: str | None = None,
+        expansion: str | None = None,
     ) -> Iterator[dict]:
         """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events.
 
@@ -517,7 +518,7 @@ class Agent:
         # steps than the index does; seeding means Deep mode never has less evidence than Fast.
         # A follow-up is searched with its standalone rewrite plus the user's own wording.
         query = question if standalone == question else f"{standalone}\n{question}"
-        initial = self.retriever.retrieve(repo_id, query)
+        initial = self.retriever.retrieve(repo_id, query, expansion=expansion)
         seed = initial.chunks[:SEED_RESULTS]
         for item in seed:
             tools.evidence[item.chunk.id] = item

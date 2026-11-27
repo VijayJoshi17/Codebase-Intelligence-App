@@ -26,7 +26,7 @@ from app.api.schemas import (
 )
 from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotReady
 from app.services.container import Services
-from app.services.conversation import standalone_question
+from app.services.conversation import plan_search
 from app.services.generation import stream_answer
 from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
@@ -210,12 +210,19 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
 
     def contextualize() -> Iterator[str]:
         """Rewrites a follow-up into a standalone question; tells the UI how it was understood."""
-        standalone = body.question
-        if services.settings.rewrite_followups and history:
-            standalone = standalone_question(
-                services.generator, body.question, history, services.settings.history_turns
-            )
+        settings = services.settings
+        plan = plan_search(
+            services.generator,
+            body.question,
+            history,
+            settings.history_turns,
+            rewrite=settings.rewrite_followups,
+            expand=settings.expand_queries,
+            language_hint=services.retriever.language_hint(repo_id) if history and settings.expand_queries else "",
+        )
+        standalone = plan.question
         resolved["question"] = standalone
+        resolved["terms"] = plan.terms  # None: the retriever expands the question itself
         if standalone != body.question:
             yield json.dumps({"type": "rewrite", "question": standalone}) + "\n"
 
@@ -225,7 +232,7 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
         # Search with the rewrite *and* the user's own wording: the rewrite resolves "that",
         # the original keeps their exact terms. Together they retrieve better than either alone.
         query = standalone if standalone == body.question else f"{standalone}\n{body.question}"
-        retrieval = services.retriever.retrieve(repo_id, query)
+        retrieval = services.retriever.retrieve(repo_id, query, expansion=resolved["terms"])
         yield _sources_event(record, retrieval)
         for token in stream_answer(
             services.generator,
@@ -243,7 +250,14 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
         yield from contextualize()
         kg = services.knowledge.load(repo_id)
         for event in services.agent.run(
-            repo_id, record.full_name, body.question, history, kg, graph, standalone=resolved["question"]
+            repo_id,
+            record.full_name,
+            body.question,
+            history,
+            kg,
+            graph,
+            standalone=resolved["question"],
+            expansion=resolved["terms"],
         ):
             if event["type"] == "sources":
                 yield _sources_event(record, event["retrieval"])

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.services.container import build_services
-from app.services.conversation import standalone_question
+from app.services.conversation import SearchPlan, plan_search, standalone_question
 from app.services.llm import ChatTurn
 from tests.conftest import FakeEmbedder, FakeGenerator
 from tests.test_api import _index
@@ -102,3 +102,66 @@ def test_deep_mode_gets_the_standalone_question(client, services):
     # ...and the agent is told what the follow-up refers to.
     prompts = [c["prompt"] for c in services.generator.calls]
     assert any("this asks: How does authenticate_user check the password?" in p for p in prompts)
+
+
+# -- one call for rewrite + expansion -----------------------------------------
+
+
+def test_plan_search_without_history_makes_no_call():
+    model = Scripted("unused")
+    assert plan_search(model, "What is this?", [], 6) == SearchPlan("What is this?", None)
+    assert model.calls == []
+
+
+def test_plan_search_rewrite_only_uses_the_rewrite_prompt():
+    model = Scripted("How does authenticate_user hash it?")
+    plan = plan_search(model, "How does it hash it?", HISTORY, 6, expand=False)
+    assert plan == SearchPlan("How does authenticate_user hash it?", None)
+    assert model.calls[0]["system"].startswith("You rewrite follow-up questions")
+
+
+def test_plan_search_does_both_in_one_call():
+    model = Scripted(
+        "<think>auth</think>\n",
+        "Question: How does authenticate_user hash it?\n",
+        "Terms: hash_password, bcrypt pkg/core.py",
+    )
+    plan = plan_search(model, "How does it hash it?", HISTORY, 6, language_hint="python")
+    assert plan == SearchPlan("How does authenticate_user hash it?", "hash_password bcrypt pkg/core.py")
+    assert len(model.calls) == 1
+    assert model.calls[0]["system"].startswith("You prepare a search")
+    assert "mostly python" in model.calls[0]["prompt"] and "pkg/core.py:6-8" in model.calls[0]["prompt"]
+
+
+def test_plan_search_fallbacks():
+    # No usable terms line: the retriever will expand on its own.
+    assert plan_search(Scripted("Question: How does authenticate_user hash it?"), "q", HISTORY, 6).terms is None
+    # Unparseable reply: the question as asked, terms left to the retriever.
+    assert plan_search(Scripted("I think you mean the hash."), "And that?", HISTORY, 6) == SearchPlan("And that?", None)
+    # The call fails: no second call for expansion.
+    assert plan_search(Scripted(error=RuntimeError("429")), "And that?", HISTORY, 6) == SearchPlan("And that?", "")
+
+
+def test_follow_up_with_expansion_costs_one_extra_call(client, services):
+    repo = _index(client)
+    services.generator.plan_reply = (
+        "Question: How does authenticate_user check the password?\nTerms: authenticate_user slugify"
+    )
+    services.settings = replace(services.settings, expand_queries=True)
+    services.retriever.settings = replace(services.retriever.settings, expand_queries=True)
+
+    class NoExpander:
+        def expand(self, question, hint=""):
+            raise AssertionError("the retriever should use the planned terms, not expand again")
+
+    services.retriever.expander = NoExpander()
+    services.generator.calls.clear()
+    events = _chat(client, repo["id"], "How does that one check it?", HISTORY)
+
+    assert events[0] == {"type": "rewrite", "question": "How does authenticate_user check the password?"}
+    sources = next(e for e in events if e["type"] == "sources")
+    assert sources["expansion"] == "authenticate_user slugify"
+    assert sources["sources"][0]["symbol"] == "authenticate_user"
+    assert len(services.generator.plan_prompts) == 1  # one planning call...
+    assert len(services.generator.calls) == 1  # ...plus the answer
+    assert not getattr(services.generator, "rewrite_prompts", [])
