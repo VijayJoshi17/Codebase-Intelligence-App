@@ -49,6 +49,11 @@ class FakeGenerator:
         if system.startswith("You grade answers"):
             yield '{"score": 2, "reason": "Matches the reference."}'
             return
+        if system.startswith("You prepare a search"):
+            self.plan_prompts = getattr(self, "plan_prompts", []) + [prompt]
+            follow_up = prompt.split("Follow-up question: ")[1].split("\n")[0]
+            yield getattr(self, "plan_reply", None) or f"Question: {follow_up}\nTerms: slugify authenticate_user"
+            return
         if system.startswith("You rewrite follow-up questions"):
             self.rewrite_prompts = getattr(self, "rewrite_prompts", []) + [prompt]
             # Default: the follow-up is already standalone, so echo it back.

@@ -79,13 +79,13 @@ Measured with `nomic-embed-text` on CPU on `pallets/itsdangerous` (179 chunks): 
 
 The model sees the last few messages (`HISTORY_TURNS`), but code search only sees the text it's given. A follow-up like "how is error handling done in *that*?" would search for error handling in general. So before searching, the model rewrites a follow-up into a standalone question using the conversation, for example "How is error handling done in the `WebSearchAgent` class in `app/agents/web_search.py`?". The rewrite and the user's own wording are searched together, which retrieves better than either alone, and the answer still responds to what was actually asked. The question card shows "Understood as …" whenever a question was rewritten.
 
-First questions are never rewritten. If the rewrite fails or looks wrong, the original question is used. The rewrite costs one short model call per follow-up; `REWRITE_FOLLOWUPS=false` turns it off.
+First questions are never rewritten. If the rewrite fails or looks wrong, the original question is used. The rewrite costs one short model call per follow-up; when query expansion is on as well, the same call also writes the search terms, so a follow-up costs one extra call, not two. `REWRITE_FOLLOWUPS=false` turns it off.
 
 ## Query expansion
 
 Questions and code often use different words: "where are the default retry settings defined?" is answered by `const defaultRetryOptions = {...}`. Keyword search only matches words that appear in the code, and the embedding model only partly bridges the gap. So before searching, the model lists identifiers and terms the answering code is likely to contain (it doesn't answer the question), and those are searched together with the question (`services/query_expansion.py`). This is the code-search form of query expansion / [HyDE](https://arxiv.org/abs/2212.10496). The question card shows the terms under "Also searched".
 
-It costs one short model call per question (about 1 to 2 seconds on OpenRouter, several seconds with a small local model on CPU), and on OpenRouter's free tier it uses part of the daily request limit. Results are cached per question, and if the call fails the question is searched as asked. `EXPAND_QUERIES=false` turns it off.
+It costs one short model call per question (about 1 to 2 seconds on OpenRouter, several seconds with a small local model on CPU), and on OpenRouter's free tier it uses part of the daily request limit. For follow-ups it shares one call with the rewrite (see [Conversations](#conversations)). Results are cached per question, and if the call fails the question is searched as asked. `EXPAND_QUERIES=false` turns it off.
 
 In the benchmark, with the small local `llama3.2:3b` writing the terms, it raised file recall from 88% to 95%, Hit@5 from 90% to 97% and MRR from 0.76 to 0.84; locate questions went from 71% to 86%. Keyword search also counts a definition's name more than its body (`defaultRetryOptions` matching "default retry" is stronger evidence than a doc comment mentioning "default").
 

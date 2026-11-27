@@ -95,6 +95,11 @@ def _keyword_text(chunk: StoredChunk) -> str:
     return f"{chunk.path} {' '.join([name] * SYMBOL_BOOST)} {chunk.symbol or ''} {chunk.context or ''} {chunk.text}"
 
 
+def _main_language(by_id: dict) -> str:
+    languages = Counter(c.language for c in by_id.values() if c.kind not in {"section", "code"})
+    return languages.most_common(1)[0][0] if languages else ""
+
+
 class _KeywordCache:
     def __init__(self, store: VectorStore):
         self.store = store
@@ -141,9 +146,12 @@ class Retriever:
         self.keyword_cache.invalidate(repo_id)
 
     # ------------------------------------------------------------------
-    def retrieve(self, repo_id: str, question: str) -> Retrieval:
+    def retrieve(self, repo_id: str, question: str, expansion: str | None = None) -> Retrieval:
+        """``expansion``: search terms already computed (e.g. with the follow-up rewrite); None lets
+        the retriever expand the question itself when ``EXPAND_QUERIES`` is on, "" means none."""
         bm25, by_id = self.keyword_cache.get(repo_id)
-        expansion = self._expansion(question, by_id)
+        if expansion is None:
+            expansion = self._expansion(question, by_id)
         search_text = f"{question}\n{expansion}" if expansion else question
         query_embedding = self.embedder.embed_query(search_text)
         hits = self._hybrid(repo_id, question, query_embedding, bm25, by_id, search_text=search_text)
@@ -172,9 +180,11 @@ class Retriever:
         """Likely code terms for the question (``EXPAND_QUERIES``), or "" when off or failed."""
         if not (self.settings.expand_queries and self.expander):
             return ""
-        languages = Counter(c.language for c in by_id.values() if c.kind not in {"section", "code"})
-        hint = languages.most_common(1)[0][0] if languages else ""
-        return self.expander.expand(question, hint)
+        return self.expander.expand(question, _main_language(by_id))
+
+    def language_hint(self, repo_id: str) -> str:
+        """The repository's main programming language, to steer naming guesses."""
+        return _main_language(self.keyword_cache.get(repo_id)[1])
 
     def _hybrid(
         self, repo_id, question, query_embedding, bm25, by_id, limit: int | None = None, search_text: str | None = None
