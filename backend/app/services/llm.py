@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import random
 import time
 from collections.abc import Callable, Iterator
@@ -16,7 +17,7 @@ from functools import cached_property
 from typing import Protocol, TypeVar
 
 from app.core.config import Settings
-from app.core.errors import AppError, ConfigurationError
+from app.core.errors import AppError, ConfigurationError, RateLimited
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -83,8 +84,14 @@ class ProviderStatus:
     message: str | None = None
 
 
-def with_retries(fn: Callable[[], T], *, attempts: int = 5, base_delay: float = 1.5) -> T:
-    """Retry transient failures (rate limits, 5xx, network) with jittered exponential backoff."""
+def with_retries(
+    fn: Callable[[], T], *, attempts: int = 5, base_delay: float = 1.5, retry_rate_limits: bool = True
+) -> T:
+    """Retry transient failures (rate limits, 5xx, network) with jittered exponential backoff.
+
+    ``retry_rate_limits=False`` re-raises 429s at once, for callers that handle them better
+    (switching model, or honouring Retry-After).
+    """
     for attempt in range(1, attempts + 1):
         try:
             return fn()
@@ -92,6 +99,8 @@ def with_retries(fn: Callable[[], T], *, attempts: int = 5, base_delay: float = 
             raise  # configuration problems (missing key, model not pulled) won't fix themselves
         except Exception as exc:  # noqa: BLE001 - provider SDKs raise many types
             code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            if code == 429 and not retry_rate_limits:
+                raise
             retryable = code is None or code == 429 or (isinstance(code, int) and code >= 500)
             if attempt == attempts or not retryable:
                 raise
@@ -429,6 +438,46 @@ class _HTTPStatusError(Exception):
         self.status_code = status_code
 
 
+# Pause before one more round when every model is rate-limited and the API gave no Retry-After.
+SHORT_RATE_LIMIT_WAIT = 2.0
+# Default fallback on OpenRouter: routes each request to any currently available free model.
+OPENROUTER_FREE_ROUTER = "openrouter/free"
+
+
+class _RateLimitedResponse(_HTTPStatusError):
+    def __init__(self, model: str, message: str, retry_after: float | None):
+        super().__init__(429, message)
+        self.model = model
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(response, now: float | None = None) -> float | None:
+    """Seconds until the API accepts requests again, from ``Retry-After`` or OpenRouter's
+    ``X-RateLimit-Reset`` (a Unix timestamp in milliseconds), if either is present."""
+    header = response.headers.get("retry-after")
+    if header:
+        try:
+            return max(0.0, float(header))
+        except ValueError:
+            from email.utils import parsedate_to_datetime
+
+            try:
+                return max(0.0, parsedate_to_datetime(header).timestamp() - (now or time.time()))
+            except (TypeError, ValueError):
+                pass
+    reset = response.headers.get("x-ratelimit-reset")
+    if reset:
+        try:
+            value = float(reset)
+            if value < 1e9:  # seconds from now
+                return max(0.0, value)
+            value = value / 1000 if value > 1e11 else value  # Unix time in milliseconds or seconds
+            return max(0.0, value - (now or time.time()))
+        except ValueError:
+            pass
+    return None
+
+
 class OpenAICompatibleProvider:
     """Chat through an OpenAI-compatible API (OpenRouter, Groq, Cerebras, LM Studio, ...).
 
@@ -476,22 +525,81 @@ class OpenAICompatibleProvider:
         return self.embedder.embed_query(text)
 
     # -- generation --------------------------------------------------------
-    def _error(self, response) -> Exception:
+    def _error(self, response, model: str | None = None) -> Exception:
         try:
             body = response.json()
             message = (body.get("error") or {}).get("message") if isinstance(body, dict) else None
         except ValueError:
             message = None
         message = message or response.text[:300]
-        model = self.settings.generation_model
+        model = model or self.settings.generation_model
         if response.status_code in (401, 403):
             return ConfigurationError(f"{self._host} rejected the API key ({response.status_code}): {message}")
         if response.status_code == 404:
             return ConfigurationError(f"{self._host} has no model '{model}': {message}")
+        if response.status_code == 429:
+            return _RateLimitedResponse(
+                model, f"{self._host} rate-limited {model}: {message}", _retry_after_seconds(response)
+            )
         return _HTTPStatusError(response.status_code, f"{self._host} error {response.status_code}: {message}")
 
     def _timeout(self) -> AppError:
         return AppError(f"{self._host} took longer than {self.settings.openai_timeout}s to answer.")
+
+    def _models(self) -> list[str]:
+        fallbacks = self.settings.openai_fallback_models
+        if fallbacks == ["none"]:
+            fallbacks = []
+        elif not fallbacks and "openrouter.ai" in self.settings.openai_base_url:
+            # OpenRouter's free router picks whichever free model is available, so it's a fallback
+            # that can't cost money. OPENAI_FALLBACK_MODELS=none turns it off.
+            fallbacks = [OPENROUTER_FREE_ROUTER]
+        return list(dict.fromkeys([self.settings.generation_model, *fallbacks]))
+
+    def _with_fallbacks(self, attempt: Callable[[str], T]) -> T:
+        """Run ``attempt(model)`` with the main model, moving to the fallback models on a rate limit.
+
+        Server and network errors are retried briefly on the same model first; a rate limit moves
+        on at once, since retrying a rate-limited model just waits. If every model is rate-limited,
+        try the list once more after the API's Retry-After (if it's at most ``RATE_LIMIT_MAX_WAIT``)
+        or a short pause (if it gave none); otherwise raise ``RateLimited`` so the user sees why
+        instead of waiting through a long silent backoff.
+        """
+        models = self._models()
+        waited = False
+        while True:
+            limited: list[_RateLimitedResponse] = []
+            failure: Exception | None = None
+            for index, model in enumerate(models):
+                try:
+                    result = with_retries(lambda m=model: attempt(m), attempts=3, retry_rate_limits=False)
+                    if index:
+                        log.info("Answered with fallback model %s", model)
+                    return result
+                except _RateLimitedResponse as exc:
+                    log.warning("%s; trying the next model", exc)
+                    limited.append(exc)
+                except _HTTPStatusError as exc:
+                    if index == len(models) - 1:
+                        raise
+                    log.warning("%s; trying the next model", exc)
+                    failure = exc
+            if not limited:
+                raise failure or AppError(f"{self._host} could not answer.")
+            waits = [e.retry_after for e in limited if e.retry_after is not None]
+            soonest = min(waits) if waits else None
+            # Wait once: as long as the API asked if that's short, or briefly when it didn't say
+            # (free models often return momentary 429s).
+            pause = SHORT_RATE_LIMIT_WAIT if soonest is None else soonest
+            if not waited and pause <= self.settings.rate_limit_max_wait:
+                log.warning("All models are rate-limited; waiting %.1fs before one more try", pause)
+                time.sleep(pause + 0.25)
+                waited = True
+                continue
+            names = ", ".join(e.model for e in limited)
+            when = f"Try again in about {math.ceil(soonest)} s" if soonest is not None else "Try again shortly"
+            hint = "" if len(models) > 1 else ", or add fallback models with OPENAI_FALLBACK_MODELS"
+            raise RateLimited(f"{self._host} is rate-limiting {names}. {when}{hint}.", soonest)
 
     def stream(self, system: str, history: list[ChatTurn], prompt: str) -> Iterator[str]:
         import httpx
@@ -499,19 +607,19 @@ class OpenAICompatibleProvider:
         messages = [{"role": "system", "content": system}]
         messages += [{"role": t.role, "content": t.content} for t in history]
         messages.append({"role": "user", "content": prompt})
-        payload = {"model": self.settings.generation_model, "messages": messages, "stream": True, "temperature": 0.2}
+        payload = {"messages": messages, "stream": True, "temperature": 0.2}
 
-        def open_stream():
-            request = self.client.build_request("POST", "/chat/completions", json=payload)
+        def open_stream(model: str):
+            request = self.client.build_request("POST", "/chat/completions", json={"model": model, **payload})
             response = self.client.send(request, stream=True)
             if response.status_code >= 400:
                 response.read()
                 response.close()
-                raise self._error(response)
+                raise self._error(response, model)
             return response
 
         try:
-            response = with_retries(open_stream, attempts=4)
+            response = self._with_fallbacks(open_stream)
         except httpx.TimeoutException as exc:
             raise self._timeout() from exc
         try:
@@ -537,7 +645,6 @@ class OpenAICompatibleProvider:
         import httpx
 
         payload = {
-            "model": self.settings.generation_model,
             "messages": _openai_tool_messages(system, messages),
             "tools": [
                 {
@@ -549,16 +656,16 @@ class OpenAICompatibleProvider:
             "temperature": 0.1,
         }
 
-        def call():
-            response = self.client.post("/chat/completions", json=payload)
+        def call(model: str):
+            response = self.client.post("/chat/completions", json={"model": model, **payload})
             if response.status_code >= 400:
                 if response.status_code in (400, 404) and "tool" in response.text.lower():
-                    raise ToolsUnsupported(self.settings.generation_model)
-                raise self._error(response)
+                    raise ToolsUnsupported(model)
+                raise self._error(response, model)
             return response.json()
 
         try:
-            data = with_retries(call, attempts=4)
+            data = self._with_fallbacks(call)
         except httpx.TimeoutException as exc:
             raise self._timeout() from exc
         if data.get("error"):

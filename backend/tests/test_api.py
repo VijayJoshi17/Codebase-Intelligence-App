@@ -123,3 +123,22 @@ def test_interrupted_index_is_marked_failed_on_restart(settings, services):
     services.registry.upsert(RepoRecord(id="x-1", owner="a", name="b", url="u", status="embedding"))
     reloaded = RepoRegistry(settings.registry_file)
     assert reloaded.get("x-1").status == "failed"
+
+
+def test_rate_limit_reaches_the_chat_as_a_readable_error(client, services, monkeypatch):
+    from app.core.errors import RateLimited
+
+    repo = _index(client)
+
+    def limited(system, history, prompt):
+        raise RateLimited("openrouter.ai is rate-limiting vendor/model:free. Try again in about 40 s.", 40)
+        yield  # pragma: no cover - makes this a generator
+
+    monkeypatch.setattr(services.generator, "stream", limited)
+    response = client.post(f"/api/repos/{repo['id']}/chat", json={"question": "How does authenticate_user work?"})
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[0]["type"] == "sources"  # retrieval still worked
+    assert events[-1] == {
+        "type": "error",
+        "message": "openrouter.ai is rate-limiting vendor/model:free. Try again in about 40 s.",
+    }

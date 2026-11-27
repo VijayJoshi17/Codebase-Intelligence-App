@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Callable
 
+from app.core.errors import RateLimited
 from app.services.chunking import Chunk
 from app.services.knowledge_graph import Community, KnowledgeGraph
 from app.services.llm import Embedder, Generator
@@ -130,6 +131,13 @@ def summarize_communities(
             if parsed:
                 community.title, community.summary = parsed
                 community.generated = True
+        except RateLimited as exc:
+            # Every further call would hit the same limit; the rest keep their structural summary
+            # (re-indexing later fills them in, re-using the ones written now).
+            log.warning("Stopped summarising modules: %s", exc.message)
+            if on_progress:
+                on_progress(len(targets), len(targets))
+            break
         except Exception as exc:  # noqa: BLE001 - keep the fallback summary
             log.warning("Summarising community %d failed: %s", community.id, exc)
         if on_progress:

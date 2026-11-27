@@ -66,6 +66,14 @@ class Settings:
         default_factory=lambda: os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
     )
     openai_timeout: int = field(default_factory=lambda: _int("OPENAI_TIMEOUT", 180))
+    # Models tried in order when the main one is rate-limited (429) or failing; on OpenRouter keep
+    # them ":free". OPENROUTER_FALLBACK_MODELS works too.
+    openai_fallback_models: list[str] = field(
+        default_factory=lambda: _list("OPENAI_FALLBACK_MODELS", _list("OPENROUTER_FALLBACK_MODELS", []))
+    )
+    # When every model is rate-limited, wait for the API's Retry-After if it's at most this long;
+    # otherwise report the rate limit straight away instead of retrying blindly.
+    rate_limit_max_wait: float = field(default_factory=lambda: _float("RATE_LIMIT_MAX_WAIT", 10.0))
 
     # --- Ollama (local models) ---
     ollama_base_url: str = field(

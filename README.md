@@ -281,6 +281,8 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `OPENAI_API_KEY` | — | Answer with an OpenAI-compatible API (OpenRouter, Groq, ...); embeddings stay on Ollama. `OPENROUTER_API_KEY` works too |
 | `OPENAI_BASE_URL` | `https://openrouter.ai/api/v1` | The API's base URL |
 | `OPENAI_TIMEOUT` | `180` | Seconds to wait for an API answer |
+| `OPENAI_FALLBACK_MODELS` | `openrouter/free` on OpenRouter, else none | Comma-separated models tried in order when the main one is rate-limited or failing (`OPENROUTER_FALLBACK_MODELS` works too; `none` turns fallbacks off) |
+| `RATE_LIMIT_MAX_WAIT` | `10` | When every model is rate-limited, wait for the API's `Retry-After` if it's at most this many seconds; otherwise report the limit straight away |
 | `EMBEDDING_DIMENSIONS` | `768` | Gemini embedding size |
 | `GITHUB_TOKEN` | — | Clone private repositories |
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
@@ -307,6 +309,7 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 
 - *Cannot reach Ollama*: start the Ollama app, or run `ollama serve`.
 - *These models are missing. Run: ollama pull …*: run the command shown, then click **Check again**.
+- *… is rate-limiting `model`. Try again in about N s*: the API's rate limit (OpenRouter's free models allow about 20 requests a minute and 50 a day without credits). The app first switches to the fallback models (on OpenRouter, `openrouter/free` by default), waits once if the API says the limit lifts within `RATE_LIMIT_MAX_WAIT` seconds, and otherwise tells you instead of retrying silently. Add more `:free` models to `OPENAI_FALLBACK_MODELS` or wait.
 - Indexing is slow on CPU: large repos take a while to embed locally. Try a smaller repo first, or use a GPU.
 
 ## API

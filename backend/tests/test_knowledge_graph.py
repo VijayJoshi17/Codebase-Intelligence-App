@@ -304,3 +304,31 @@ def test_secondary_paths_across_ecosystems():
         assert is_secondary_path(path), path
     for path in ["mux.go", "middleware/compress.go", "src/_internal/core.py", "pkg/latest/handler.go"]:
         assert not is_secondary_path(path), path
+
+
+def test_summarising_stops_at_a_rate_limit(kg):
+    from app.core.errors import RateLimited
+
+    class Limited:
+        calls = 0
+
+        def stream(self, system, history, prompt):
+            Limited.calls += 1
+            raise RateLimited("openrouter.ai is rate-limiting x. Try again in about 40 s.", 40)
+            yield  # pragma: no cover - makes this a generator
+
+    files = _files(REPO)
+    progress = []
+    summarize_communities(
+        kg,
+        chunk_files(files),
+        "acme/auth",
+        Limited(),
+        FakeEmbedder(),
+        limit=10,
+        on_progress=lambda d, t: progress.append((d, t)),
+    )
+    assert Limited.calls == 1  # no further calls once rate-limited
+    assert all(not c.generated for c in kg.communities)  # structural summaries kept
+    assert all(c.embedding for c in kg.communities)
+    assert progress and progress[-1][0] == progress[-1][1]  # progress completes

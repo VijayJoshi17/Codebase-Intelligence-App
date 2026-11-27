@@ -27,3 +27,13 @@ class ConfigurationError(AppError):
 
 class CloneError(AppError):
     status_code = 502
+
+
+class RateLimited(AppError):
+    """Every configured model is rate-limited; ``retry_after`` (seconds) when the API said."""
+
+    status_code = 429
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
