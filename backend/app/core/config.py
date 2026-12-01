@@ -98,6 +98,10 @@ class Settings:
     # Git history kept per repository (commit messages and who last changed each line), so answers
     # can say why code is the way it is. The clone fetches this many commits; 0 turns it off.
     git_history_commits: int = field(default_factory=lambda: _int("GIT_HISTORY_COMMITS", 300))
+    # Check indexed repositories for new commits this often and re-index them (0 turns polling off).
+    auto_update_minutes: int = field(default_factory=lambda: _int("AUTO_UPDATE_MINUTES", 30))
+    # Secret of a GitHub push webhook pointed at /api/webhooks/github (the endpoint is off without it).
+    github_webhook_secret: str | None = field(default_factory=lambda: os.environ.get("GITHUB_WEBHOOK_SECRET") or None)
     max_chunk_chars: int = field(default_factory=lambda: _int("MAX_CHUNK_CHARS", 1500))
 
     # --- Retrieval ---

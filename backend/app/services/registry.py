@@ -42,6 +42,8 @@ class RepoRecord:
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
     indexed_at: str | None = None
+    auto_update: bool = True  # re-index when the branch gets new commits (polling or webhook)
+    last_checked_at: str | None = None  # when the remote branch was last checked for new commits
 
     @property
     def full_name(self) -> str:
@@ -50,6 +52,11 @@ class RepoRecord:
     @property
     def is_busy(self) -> bool:
         return self.status in {"queued", "cloning", "scanning", "embedding", "graphing"}
+
+    @property
+    def has_index(self) -> bool:
+        """A complete index exists (from this or an earlier run), so it can answer while it updates."""
+        return self.indexed_at is not None
 
 
 class RepoRegistry:

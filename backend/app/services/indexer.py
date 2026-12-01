@@ -11,6 +11,7 @@ repo record for progress.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import logging
@@ -76,15 +77,23 @@ class Indexer:
 
         # Embeddings in the current index can be re-used only if they came from the same model.
         previous_embeddings = existing.embedding_model if existing else None
-        record = self.registry.upsert(
-            RepoRecord(
-                id=ref.repo_id,
-                owner=ref.owner,
-                name=ref.name,
-                url=ref.web_url,
-                created_at=existing.created_at if existing else now_iso(),
+        if existing and existing.has_index:
+            # Re-indexing: the current index keeps answering until the new one is swapped in, so
+            # the record keeps its commit and stats and only its progress starts over.
+            record = self.registry.upsert(
+                dataclasses.replace(existing, status="queued", message=None, progress_done=0, progress_total=0)
             )
-        )
+        else:
+            record = self.registry.upsert(
+                RepoRecord(
+                    id=ref.repo_id,
+                    owner=ref.owner,
+                    name=ref.name,
+                    url=ref.web_url,
+                    created_at=existing.created_at if existing else now_iso(),
+                    auto_update=existing.auto_update if existing else True,
+                )
+            )
         future = self.executor.submit(self._run, ref, previous_embeddings)
         if wait:
             future.result()
@@ -126,7 +135,7 @@ class Indexer:
     def _index_checkout(
         self, repo_id: str, full_name: str, checkout: ClonedRepo, previous_embeddings: str | None = None
     ) -> None:
-        self.registry.update(repo_id, status="scanning", commit=checkout.commit, branch=checkout.branch)
+        self.registry.update(repo_id, status="scanning")
         files = scan_files(checkout.path, self.settings.max_file_bytes)
         chunks = chunk_files(files, self.settings.max_chunk_chars)
         if not chunks:
@@ -207,6 +216,13 @@ class Indexer:
             )
             self.knowledge.save(repo_id, kg)
 
+        # The commit is recorded only now: until here, the previous index (and its commit) is what answers.
         self.registry.update(
-            repo_id, status="ready", indexed_at=now_iso(), message=None, embedding_model=self.settings.embedding_id
+            repo_id,
+            status="ready",
+            indexed_at=now_iso(),
+            message=None,
+            embedding_model=self.settings.embedding_id,
+            commit=checkout.commit,
+            branch=checkout.branch,
         )

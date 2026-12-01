@@ -22,6 +22,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
 - **Multiple repos**: every indexed repo is listed and kept, with live indexing progress. Re-index or delete with one click.
+- **Indexes stay fresh by themselves**: every 30 minutes each indexed branch is checked for new commits (one `git ls-remote`, no clone) and re-indexed if it moved, or straight away from a GitHub push webhook. A repository keeps answering from its current index while the new one is built. See [Keeping indexes fresh](#keeping-indexes-fresh).
 - **Fast re-indexing**: re-indexing only embeds code that changed and only re-summarises modules whose files changed, so pulling in a new commit takes seconds instead of minutes. See [Re-indexing](#re-indexing).
 - **Robust indexing**: shallow clones in temp dirs that are always cleaned up, retries with backoff on rate limits, and a repo only counts as `ready` once fully embedded. If indexing fails part-way, the previous index keeps working. Lock files, minified, vendored, binary and huge files are skipped.
 - **Safe input**: only `https://github.com/<owner>/<repo>` URLs are accepted, so `file://`, `ssh://` and local paths can't reach `git clone`.
@@ -78,6 +79,16 @@ Click **Re-index** (or index the same URL again) to pull the latest commit. Most
 Embeddings are only re-used when the repo was indexed with the same embedding model. After switching models everything is embedded again, but module summaries are still re-used because their text doesn't depend on the embedding model. The indexing screen shows how much was re-used ("12 of 12 new · 1,103 unchanged").
 
 Measured with `nomic-embed-text` on CPU on `pallets/itsdangerous` (179 chunks): a full index took 58 s, re-indexing with no changes 2.9 s, and re-indexing after editing one function 3.4 s, most of which is the `git clone`.
+
+## Keeping indexes fresh
+
+Indexed repositories follow their branch without anyone clicking **Re-index**:
+
+- **Polling**: every `AUTO_UPDATE_MINUTES` (30) a background thread asks GitHub for the head commit of each indexed branch with `git ls-remote`, which is one small request and no clone, and re-indexes the ones that moved. Because [re-indexing](#re-indexing) only embeds changed code, a typical push takes seconds. The first check waits one interval, so starting the server doesn't hit GitHub straight away.
+- **Webhook**: for updates within seconds of a push, add a webhook to the repository on GitHub (**Settings → Webhooks**): payload URL `https://<your server>/api/webhooks/github`, content type `application/json`, *Just the push event*, and a secret, which you also set as `GITHUB_WEBHOOK_SECRET`. Deliveries are checked against the `X-Hub-Signature-256` signature; pushes to other branches, unindexed repositories and commits already indexed are ignored. The endpoint is off when no secret is set.
+- **Per repository**: the **auto-update** switch under the repository name turns both off for that repository, and the refresh button next to it checks for new commits right away (even when auto-update is off). The header shows when it was last checked.
+
+While a repository is being re-indexed, its current index keeps answering: chat, the tour, impact analysis and the MCP server all use it until the new index is swapped in, and a notice shows the progress. The repository's commit only changes once the new index is ready. If an update fails, the previous index stays in use and a warning offers to try again. Only the very first index of a repository has to finish before it can be used.
 
 ## Conversations
 
@@ -372,6 +383,8 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
 | `TOP_K` | `8` | Chunks passed to the model per question |
 | `MAX_FILE_BYTES` | `200000` | Skip files larger than this |
+| `AUTO_UPDATE_MINUTES` | `30` | How often to check indexed repositories for new commits and re-index them; `0` turns polling off |
+| `GITHUB_WEBHOOK_SECRET` | | Secret of a GitHub push webhook pointed at `/api/webhooks/github`; the endpoint is off without it |
 | `GIT_HISTORY_COMMITS` | `300` | Commits of git history to keep (commit messages and who last changed each line); `0` turns history off and clones only the latest commit |
 | `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
@@ -405,6 +418,9 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos` | List indexed repositories |
 | `POST` | `/api/repos` | `{url, force}`: start indexing (returns immediately) |
 | `GET` | `/api/repos/{id}` | Status and progress |
+| `PATCH` | `/api/repos/{id}` | `{auto_update}`: turn re-indexing on new commits on or off for one repository |
+| `POST` | `/api/repos/{id}/check` | Check GitHub for new commits now and re-index if there are any. Returns `reason`: `updated`, `up-to-date`, `busy` or `unreachable` |
+| `POST` | `/api/webhooks/github` | GitHub push webhook (signed with `GITHUB_WEBHOOK_SECRET`): re-indexes the pushed repository if its indexed branch moved |
 | `DELETE` | `/api/repos/{id}` | Delete an index |
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |

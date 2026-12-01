@@ -40,11 +40,20 @@ class RepoOut(BaseModel):
     created_at: str
     updated_at: str
     indexed_at: str | None
+    auto_update: bool = True
+    last_checked_at: str | None = None
+    # Being re-indexed while its current index keeps answering.
+    updating: bool = False
 
     @classmethod
     def from_record(cls, record: RepoRecord, embedding_id: str | None = None) -> RepoOut:
         stale = bool(embedding_id and record.embedding_model and record.embedding_model != embedding_id)
-        return cls(full_name=record.full_name, needs_reindex=stale, **record.__dict__)
+        return cls(
+            full_name=record.full_name,
+            needs_reindex=stale,
+            updating=record.is_busy and record.has_index,
+            **record.__dict__,
+        )
 
 
 class HealthOut(BaseModel):
@@ -88,6 +97,10 @@ class ImpactRequest(BaseModel):
 class GuideRequest(BaseModel):
     # Write a new guide even if one was already written for the indexed commit.
     refresh: bool = False
+
+
+class RepoUpdate(BaseModel):
+    auto_update: bool
 
 
 class SourceOut(BaseModel):

@@ -32,7 +32,12 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.services = services or build_services(settings)
+        updater = app.state.services.updater
+        if updater:
+            updater.start()
         yield
+        if updater:
+            updater.stop()
         app.state.services.indexer.shutdown()
 
     app = FastAPI(title="Codebase Intelligence API", version="2.0.0", lifespan=lifespan)

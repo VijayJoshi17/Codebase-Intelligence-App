@@ -14,6 +14,7 @@ from app.services.llm import Embedder, Generator, ProviderStatus, build_provider
 from app.services.query_expansion import QueryExpander
 from app.services.registry import RepoRegistry
 from app.services.retrieval import Retriever
+from app.services.updates import Updater
 from app.services.vector_store import VectorStore
 
 
@@ -30,6 +31,7 @@ class Services:
     indexer: Indexer
     agent: Agent
     histories: HistoryStore | None = None
+    updater: Updater | None = None
 
     def llm_status(self) -> ProviderStatus:
         """Whether the configured provider can be used right now (key set / Ollama running + models pulled)."""
@@ -67,6 +69,7 @@ def build_services(
         **indexer_kwargs,
     )
     agent = Agent(settings, retriever, store, generator)
+    updater = Updater(settings, registry, indexer)
     return Services(
-        settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer, agent, histories
+        settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer, agent, histories, updater
     )

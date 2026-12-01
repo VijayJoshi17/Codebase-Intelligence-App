@@ -1,4 +1,4 @@
-import { AlertTriangle, Menu } from "lucide-react";
+import { AlertTriangle, Menu, RefreshCw } from "lucide-react";
 import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "./components/ChatPanel";
 import { ExplorerPanel } from "./components/ExplorerPanel";
@@ -9,9 +9,11 @@ import { RepoHeader, type Tab, TABS } from "./components/RepoHeader";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
 import { TourPanel } from "./components/TourPanel";
+import { progressPercent } from "./components/StatusBadge";
 import { Welcome } from "./components/Welcome";
 import { useRepos } from "./hooks/useRepos";
 import { api } from "./lib/api";
+import { STATUS_LABELS } from "./lib/format";
 import type { Health, Repo } from "./lib/types";
 
 // vis-network is large, so the graph view is loaded on demand.
@@ -101,6 +103,45 @@ export default function App() {
     [repoId, navigate],
   );
 
+  const setAutoUpdate = async (repo: Repo, on: boolean) => {
+    try {
+      await api.setAutoUpdate(repo.id, on);
+      await refresh();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const checkForUpdates = async (repo: Repo) => {
+    setChecking(true);
+    setCheckNote(null);
+    try {
+      const result = await api.checkForUpdates(repo.id);
+      setCheckNote(
+        result.reason === "updated"
+          ? null
+          : result.reason === "up-to-date"
+            ? "Up to date with GitHub"
+            : result.reason === "unreachable"
+              ? "Couldn't reach GitHub"
+              : null,
+      );
+      await refresh();
+    } catch (e) {
+      setCheckNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+  useEffect(() => setCheckNote(null), [repoId]);
+  useEffect(() => {
+    if (!checkNote) return;
+    const t = window.setTimeout(() => setCheckNote(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [checkNote]);
+
   const llmMissing = !!health && !health.llm_configured;
 
   return (
@@ -160,11 +201,40 @@ export default function App() {
 
         {!selected ? (
           loading ? null : <Welcome onIndex={handleIndex} disabled={llmMissing} />
-        ) : selected.status !== "ready" ? (
+        ) : selected.status !== "ready" && !selected.indexed_at ? (
           <IndexingView repo={selected} onRetry={() => void handleReindex(selected)} disabled={llmMissing} />
         ) : (
           <>
-            <RepoHeader repo={selected} tab={tab} onTab={(id) => navigate({ repoId: selected.id, tab: id })} />
+            <RepoHeader
+              repo={selected}
+              tab={tab}
+              onTab={(id) => navigate({ repoId: selected.id, tab: id })}
+              onAutoUpdate={(on) => void setAutoUpdate(selected, on)}
+              onCheck={() => void checkForUpdates(selected)}
+              checking={checking}
+              checkNote={checkNote}
+            />
+            {selected.updating && (
+              <div className="notice">
+                <RefreshCw size={16} className="spin" />
+                <span>
+                  Updating to the latest commit: {STATUS_LABELS[selected.status]?.toLowerCase() ?? selected.status}
+                  {progressPercent(selected) !== null ? ` ${progressPercent(selected)}%` : ""}. Answers use the current index until it's done.
+                </span>
+              </div>
+            )}
+            {selected.status === "failed" && (
+              <div className="notice warning">
+                <AlertTriangle size={16} />
+                <span>
+                  The last update failed{selected.message ? `: ${selected.message}` : ""}. Answers still use the index of{" "}
+                  <span className="mono">{selected.commit?.slice(0, 7)}</span>.
+                </span>
+                <button className="button secondary small" onClick={() => void handleReindex(selected)} disabled={llmMissing}>
+                  Try again
+                </button>
+              </div>
+            )}
             {selected.needs_reindex && (
               <div className="notice warning">
                 <AlertTriangle size={16} />
