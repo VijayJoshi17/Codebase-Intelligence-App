@@ -1,0 +1,604 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Codebase Intelligence Promo</title>
+<style>
+@font-face { font-family: "Geist"; src: url("node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+:root {
+  --bg-deep:#0b0b0c; --bg:#141415; --card:#19191b; --raised:#232325;
+  --hair:rgba(237,237,237,.08); --hair2:rgba(237,237,237,.14);
+  --text:#ededed; --text2:#a1a1a6; --text3:#85858b;
+  --accent:#e5a43b; --on-accent:#1a1206; --cited:rgba(229,164,59,.14); --pos:#4cc38a;
+  --kw:#c2a6dc; --str:#9fc59f; --num:#d7a77a; --com:#707077; --fn:#8fb4e3; --ty:#d6c08a;
+  --brand:#6d5efc;
+  --sans:"Geist", system-ui, sans-serif; --mono:"Geist Mono", ui-monospace, monospace;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { width:1920px; height:1080px; overflow:hidden; background:var(--bg-deep); color:var(--text); font-family:var(--sans); -webkit-font-smoothing:antialiased; }
+#stage { position:absolute; inset:0; overflow:hidden; background:radial-gradient(ellipse 80% 70% at 50% 45%, #151517 0%, var(--bg-deep) 70%); }
+.scene { position:absolute; inset:0; opacity:0; will-change:transform,opacity; }
+.mono { font-family:var(--mono); }
+.center { position:absolute; left:0; right:0; text-align:center; }
+.hl { position:relative; display:inline-block; }
+.hl > .mark { position:absolute; left:-0.08em; right:-0.08em; top:12%; bottom:6%; background:var(--accent); transform-origin:left center; transform:scaleX(0); border-radius:4px; z-index:0; }
+.hl > .txt { position:relative; z-index:1; }
+
+/* overlays */
+#grain { position:absolute; inset:-50px; pointer-events:none; opacity:.07; mix-blend-mode:overlay; z-index:50;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>"); }
+#vignette { position:absolute; inset:0; pointer-events:none; z-index:49; background:radial-gradient(ellipse 75% 75% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%); }
+#flash { position:absolute; inset:0; background:#fff; opacity:0; z-index:48; pointer-events:none; }
+#bars { position:absolute; inset:0; z-index:47; pointer-events:none; }
+#bars div { position:absolute; left:0; right:0; height:0; background:#000; }
+
+/* S1 / S2 code wall */
+#wall { position:absolute; inset:-200px -100px; display:flex; gap:44px; transform-origin:50% 50%; }
+.col { flex:1; font-family:var(--mono); font-size:17px; line-height:28px; white-space:pre; color:var(--text3); }
+.col span { display:block; }
+.headline { position:absolute; left:0; right:0; top:50%; text-align:center; font-weight:650; letter-spacing:-0.04em; font-size:150px; line-height:1; transform:translateY(-50%); }
+#s1shade { position:absolute; inset:0; background:radial-gradient(ellipse 55% 40% at 50% 50%, rgba(11,11,12,.92) 0%, rgba(11,11,12,.6) 60%, rgba(11,11,12,0) 100%); }
+#hero { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-family:var(--mono); font-size:30px; white-space:pre; padding:6px 14px; }
+#hero .mark { position:absolute; inset:0; background:var(--accent); border-radius:6px; transform-origin:left; transform:scaleX(0); }
+#hero .t { position:relative; }
+
+/* S3 logo */
+#logoMark { position:absolute; left:50%; top:318px; width:150px; height:150px; margin-left:-75px; }
+#wordmark { top:510px; font-size:124px; font-weight:650; letter-spacing:-0.045em; }
+#wordmark span { display:inline-block; }
+#tagline { top:680px; font-size:46px; color:var(--text2); letter-spacing:-0.02em; font-weight:450; }
+#tagline .hl .txt { color:var(--text); }
+
+/* S4 */
+.capTop { top:118px; font-size:84px; font-weight:650; letter-spacing:-0.04em; }
+.capTop .dim { color:var(--text3); }
+#urlBox { position:absolute; left:360px; top:330px; width:1200px; height:108px; border-radius:18px; background:var(--card); border:1px solid var(--hair2); display:flex; align-items:center; padding:0 16px 0 36px; gap:20px; }
+#urlBox .gh { width:40px; height:40px; opacity:.7; }
+#urlText { flex:1; font-family:var(--mono); font-size:36px; color:var(--text); white-space:pre; }
+#urlText .ph { color:var(--text3); }
+.caret { display:inline-block; width:3px; height:40px; background:var(--accent); vertical-align:middle; margin-left:2px; }
+#idxBtn { height:76px; padding:0 40px; border-radius:12px; background:var(--accent); color:var(--on-accent); font-size:30px; font-weight:600; display:flex; align-items:center; }
+#pipe { position:absolute; left:160px; right:160px; top:540px; display:flex; gap:28px; }
+.step { flex:1; height:300px; border-radius:20px; background:var(--card); border:1px solid var(--hair); padding:34px 34px; position:relative; overflow:hidden; }
+.step .k { font-family:var(--mono); font-size:20px; color:var(--text3); letter-spacing:.06em; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; }
+.step .big { font-size:72px; font-weight:650; letter-spacing:-0.04em; margin-top:34px; font-variant-numeric:tabular-nums; }
+.step .sub { font-size:24px; color:var(--text2); margin-top:12px; }
+.step .bar { position:absolute; left:0; bottom:0; height:4px; background:var(--accent); width:0; }
+.step .chk { width:34px; height:34px; border-radius:50%; background:var(--pos); display:flex; align-items:center; justify-content:center; transform:scale(0); }
+.step .dot { width:12px; height:12px; border-radius:50%; background:var(--accent); }
+
+/* S5 graph */
+#graphSvg { position:absolute; inset:0; }
+#s5cap { position:absolute; left:110px; top:110px; width:660px; }
+#s5cap h2 { font-size:80px; font-weight:650; letter-spacing:-0.045em; line-height:1.02; }
+#s5cap p { font-size:30px; color:var(--text2); margin-top:26px; line-height:1.4; }
+
+/* S6 app */
+#win { position:absolute; left:110px; top:130px; width:1700px; height:900px; border-radius:20px; background:var(--bg); border:1px solid var(--hair2); overflow:hidden; box-shadow:0 40px 120px rgba(0,0,0,.6); transform-origin:50% 50%; }
+#side { position:absolute; left:0; top:0; bottom:0; width:300px; background:var(--bg-deep); border-right:1px solid var(--hair); padding:26px 20px; }
+.brandRow { display:flex; align-items:center; gap:12px; font-weight:600; font-size:21px; margin-bottom:34px; }
+.sideLbl { font-family:var(--mono); font-size:14px; color:var(--text3); letter-spacing:.08em; margin:0 0 12px 8px; }
+.repo { display:flex; align-items:center; justify-content:space-between; padding:12px 12px; border-radius:10px; font-size:19px; color:var(--text2); margin-bottom:4px; }
+.repo.on { background:var(--raised); color:var(--text); }
+.repo .st { font-family:var(--mono); font-size:13px; color:var(--pos); }
+#chat { position:absolute; left:300px; top:0; bottom:0; right:0; }
+#qcard { position:absolute; left:60px; right:60px; top:36px; padding:22px 28px; border-radius:14px; background:var(--card); border:1px solid var(--hair); font-size:28px; font-weight:550; display:flex; justify-content:space-between; align-items:center; }
+.chip { font-family:var(--mono); font-size:16px; padding:6px 12px; border-radius:6px; border:1px solid var(--hair2); color:var(--text2); }
+.chip.amber { border-color:rgba(229,164,59,.5); color:var(--accent); background:rgba(229,164,59,.08); }
+#trace { position:absolute; left:60px; right:60px; top:150px; }
+.tr { white-space:nowrap; display:flex; align-items:center; gap:16px; font-family:var(--mono); font-size:21px; height:46px; color:var(--text2); }
+.tr .ic { width:22px; height:22px; border-radius:6px; border:1.5px solid var(--text3); display:flex; align-items:center; justify-content:center; }
+.tr .fn { color:var(--fn); }
+.tr .res { color:var(--text3); margin-left:auto; }
+#answer { position:absolute; left:60px; right:60px; top:420px; font-size:28px; line-height:1.62; color:var(--text); }
+#answer code { font-family:var(--mono); font-size:24px; background:var(--raised); padding:2px 8px; border-radius:6px; color:var(--text); }
+#answer .cite { font-family:var(--mono); font-size:21px; color:var(--accent); background:var(--cited); padding:3px 10px; border-radius:6px; border:1px solid rgba(229,164,59,.35); white-space:nowrap; display:inline-block; line-height:1.3; }
+#composer { position:absolute; left:60px; right:60px; bottom:34px; height:84px; border-radius:16px; background:var(--card); border:1px solid var(--hair2); display:flex; align-items:center; padding:0 18px 0 28px; font-size:27px; }
+#composer .q { flex:1; white-space:pre; }
+#sendBtn { width:52px; height:52px; border-radius:12px; background:var(--accent); display:flex; align-items:center; justify-content:center; }
+#codePanel { position:absolute; top:0; bottom:0; right:0; width:820px; background:var(--bg-deep); border-left:1px solid var(--hair2); transform:translateX(100%); }
+#codeHead { height:70px; border-bottom:1px solid var(--hair); display:flex; align-items:center; padding:0 26px; font-family:var(--mono); font-size:19px; color:var(--text2); gap:14px; }
+#codeHead b { color:var(--accent); font-weight:500; }
+#codeBody { padding:18px 0; font-family:var(--mono); font-size:19.5px; line-height:34px; }
+.cl { position:relative; white-space:pre; padding-left:96px; padding-right:20px; }
+.cl .ln { position:absolute; left:0; width:76px; text-align:right; color:#4d4d52; }
+.cl .bg { position:absolute; left:0; right:0; top:0; bottom:0; background:var(--cited); transform-origin:left; transform:scaleX(0); }
+.cl .bd { position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--accent); transform:scaleY(0); }
+.cl .tx { position:relative; }
+#s6cap { top:46px; font-size:36px; font-weight:550; letter-spacing:-0.02em; color:var(--text2); }
+#s6cap b { color:var(--text); font-weight:650; }
+
+/* S7 stats */
+#grid { position:absolute; inset:-120px; background-image:linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(90deg, var(--hair) 1px, transparent 1px); background-size:120px 120px; }
+.stat { position:absolute; left:0; right:0; top:330px; text-align:center; opacity:0; }
+.stat .n { font-size:230px; font-weight:700; letter-spacing:-0.06em; line-height:1; }
+.stat .n .a { color:var(--accent); }
+.stat .s { font-size:42px; color:var(--text2); margin-top:38px; letter-spacing:-0.01em; }
+.stat .rule { width:0; height:6px; background:var(--accent); margin:40px auto 0; border-radius:3px; }
+
+/* S8 end */
+#endMark { position:absolute; left:50%; top:250px; width:110px; height:110px; margin-left:-55px; }
+#endLine { top:420px; font-size:132px; font-weight:680; letter-spacing:-0.05em; }
+#endSub { top:640px; font-size:36px; color:var(--text2); }
+#endUrl { top:760px; font-family:var(--mono); font-size:30px; color:var(--text3); }
+#endUrl span { color:var(--text); }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- S1/S2: code wall -->
+  <div class="scene" id="s1">
+    <div id="wall"></div>
+    <div id="s1shade"></div>
+    <div class="headline" id="h1a"></div>
+    <div class="headline" id="h1b"></div>
+    <div class="headline" id="h1c"><span style="color:var(--accent)">Nobody</span> knows where<br>anything lives.</div>
+    <div id="hero"><div class="mark"></div><span class="t"><span style="color:var(--kw)">def</span> <span style="color:var(--fn)">get_signing_serializer</span>(self, app):</span></div>
+    <div class="center" id="s2cap" style="top:760px;font-size:56px;font-weight:600;letter-spacing:-0.03em"><span id="s2a">The answer is in there.</span> <span id="s2b" style="color:var(--text3)">Somewhere.</span></div>
+  </div>
+
+  <!-- S3: logo -->
+  <div class="scene" id="s3">
+    <svg id="logoMark" viewBox="0 0 32 32"><rect id="lmRect" width="32" height="32" rx="8" fill="#6d5efc"/><path id="lmPath" d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg>
+    <div class="center" id="wordmark"></div>
+    <div class="center" id="tagline">Ask any GitHub repo <span class="hl"><span class="mark"></span><span class="txt">anything.</span></span></div>
+  </div>
+
+  <!-- S4: indexing -->
+  <div class="scene" id="s4">
+    <div class="center capTop" id="s4cap"><span id="s4a">Paste a URL.</span> <span class="dim" id="s4b">That's the setup.</span></div>
+    <div id="urlBox">
+      <svg class="gh" viewBox="0 0 16 16" fill="#ededed"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <div id="urlText"></div>
+      <div id="idxBtn">Index</div>
+    </div>
+    <div id="pipe">
+      <div class="step" id="st0"><div class="k">01 · Clone <span class="ind"></span></div><div class="big" id="b0">shallow</div><div class="sub">temp dir, always cleaned up</div><div class="bar"></div></div>
+      <div class="step" id="st1"><div class="k">02 · Parse <span class="ind"></span></div><div class="big" id="b1">0</div><div class="sub">chunks · tree-sitter, 300+ languages</div><div class="bar"></div></div>
+      <div class="step" id="st2"><div class="k">03 · Graph <span class="ind"></span></div><div class="big" id="b2">0</div><div class="sub">calls · imports · contains</div><div class="bar"></div></div>
+      <div class="step" id="st3"><div class="k">04 · Embed <span class="ind"></span></div><div class="big" id="b3">0%</div><div class="sub">on your machine, via Ollama</div><div class="bar"></div></div>
+    </div>
+  </div>
+
+  <!-- S5: graph -->
+  <div class="scene" id="s5">
+    <svg id="graphSvg" viewBox="0 0 1920 1080"><g id="gRoot"><g id="gHulls"></g><g id="gEdges"></g><g id="gPulse"></g><g id="gNodes"></g><g id="gLabels"></g></g></svg>
+    <div id="s5cap"><h2 id="s5h">It reads code<br>the way you do.</h2><p id="s5p">Functions, classes and calls become a knowledge graph, clustered into modules and ranked by what matters.</p></div>
+  </div>
+
+  <!-- S6: app -->
+  <div class="scene" id="s6">
+    <div class="center" id="s6cap"><b>Deep mode.</b> An agent that does the research before it answers.</div>
+    <div id="win">
+      <div id="side">
+        <div class="brandRow"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6d5efc"/><path d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Codebase Intelligence</div>
+        <div class="sideLbl">REPOSITORIES</div>
+        <div class="repo on"><span>pallets/flask</span><span class="st">ready</span></div>
+        <div class="repo"><span>go-chi/chi</span><span class="st">ready</span></div>
+        <div class="repo"><span>pallets/itsdangerous</span><span class="st">ready</span></div>
+        <div class="repo"><span>axios/axios</span><span class="st">ready</span></div>
+      </div>
+      <div id="chat">
+        <div id="qcard"><span>How are session cookies signed?</span><span class="chip amber">DEEP</span></div>
+        <div id="trace"></div>
+        <div id="answer"></div>
+        <div id="composer"><span class="q" id="cq"></span><div id="sendBtn"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1a1206" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div></div>
+      </div>
+      <div id="codePanel"><div id="codeHead">src/flask/sessions.py <b>:298–318</b></div><div id="codeBody"></div></div>
+    </div>
+  </div>
+
+  <!-- S7: stats -->
+  <div class="scene" id="s7">
+    <div id="grid"></div>
+    <div class="stat"><div class="n">100<span class="a">%</span> local.</div><div class="s">Runs on Ollama. No API key. Your code never leaves your machine.</div><div class="rule"></div></div>
+    <div class="stat"><div class="n">300<span class="a">+</span> languages.</div><div class="s">Chunked by syntax into functions, classes and methods.</div><div class="rule"></div></div>
+    <div class="stat"><div class="n">2.9<span class="a">s</span> re-index.</div><div class="s">Only code that changed gets embedded again.</div><div class="rule"></div></div>
+    <div class="stat"><div class="n">Every<span class="a">.</span> answer<span class="a">.</span> cited<span class="a">.</span></div><div class="s">File and line range, one click from the code.</div><div class="rule"></div></div>
+  </div>
+
+  <!-- S8: end -->
+  <div class="scene" id="s8">
+    <svg id="endMark" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6d5efc"/><path d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="center" id="endLine">Stop grepping. <span class="hl"><span class="mark"></span><span class="txt" id="endAsk">Start asking.</span></span></div>
+    <div class="center" id="endSub">Codebase Intelligence · open source · runs on your laptop</div>
+    <div class="center" id="endUrl">github.com/<span>VijayJoshi17/Codebase-Intelligence-App</span></div>
+  </div>
+
+  <div id="flash"></div>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+
+<script>
+// ---------- helpers ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const eo = x => x === 1 ? 1 : 1 - Math.pow(2, -10 * x);          // ease out expo
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const back = x => { const c = 1.9, d = c + 1; return 1 + d * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+const $ = id => document.getElementById(id);
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// visibility window with fade in/out
+const win = (t, a, b, fi = .25, fo = .25) => Math.min(P(t, a, a + fi), 1 - P(t, b - fo, b));
+const fmt = n => Math.round(n).toLocaleString("en-US");
+function setScene(id, op) { const el = $(id); el.style.opacity = op; el.style.visibility = op <= 0.001 ? "hidden" : "visible"; return op > 0.001; }
+
+// ---------- build: code wall ----------
+const SNIP = [
+  "def wsgi_app(self, environ, start_response):", "    ctx = self.request_context(environ)", "    error = None", "    try:", "        ctx.push()",
+  "        response = self.full_dispatch_request()", "    except Exception as e:", "        response = self.handle_exception(e)", "export function createRouter(opts) {",
+  "  const routes = new Map();", "  return { match, mount, use };", "}", "func (mx *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {",
+  "    rctx := mx.pool.Get().(*Context)", "    mx.handler.ServeHTTP(w, r)", "impl Drop for Connection {", "    fn drop(&mut self) { self.close(); }",
+  "class BlueprintSetupState:", "    def add_url_rule(self, rule, endpoint=None,", "@app.route(\"/login\", methods=[\"POST\"])", "if (!res.ok) throw new HttpError(res);",
+  "const retry = defaultRetryOptions.retries;", "    return self.view_functions[rule.endpoint](**view_args)", "import { useQuery } from \"./hooks\";",
+  "    raise BadRequestKeyError(key)", "    for key, value in headers.items():", "public final class SessionManager {", "  private final Map<String, Session> cache;",
+  "    if not self.secret_key:", "        return None", "  await queue.flush({ timeout: 5_000 });", "#[derive(Debug, Clone, Serialize)]", "}", "",
+  "    self._got_first_request = True", "type Middleware func(http.Handler) http.Handler", "const signer = new Signer(secret, { salt });", "    yield from self.iter_blueprints()",
+  "SELECT id, name FROM users WHERE org_id = $1", "    def __init__(self, import_name, static_folder=\"static\"):", "  if err != nil {", "      return nil, fmt.Errorf(\"dial: %w\", err)", "  }",
+];
+const LINE_COLORS = ["#3b3b40", "#36363a", "#414146", "#3a3a3f", "rgba(143,180,227,.32)", "rgba(194,166,220,.3)", "rgba(159,197,159,.28)"];
+(function buildWall() {
+  const r = rng(7), wall = $("wall");
+  for (let c = 0; c < 6; c++) {
+    const col = document.createElement("div"); col.className = "col"; col.dataset.speed = (0.7 + r() * 0.7).toFixed(3); col.dataset.off = Math.floor(r() * 600);
+    let html = "";
+    for (let i = 0; i < 380; i++) { const s = SNIP[Math.floor(r() * SNIP.length)]; const c2 = LINE_COLORS[Math.floor(r() * LINE_COLORS.length)]; html += `<span style="color:${c2}">${s.replace(/</g, "&lt;") || " "}</span>`; }
+    col.innerHTML = html; wall.appendChild(col);
+  }
+})();
+// position of the wall: accelerates through S1, decelerates to a stop in S2
+function wallPos(t) {
+  const v0 = 60, a = 70; // px/s, px/s^2
+  const T = 4.6;
+  if (t <= T) return v0 * t + a * t * t;
+  const vT = v0 + 2 * a * T, k = 2.6, d = t - T;
+  return v0 * T + a * T * T + vT * (1 - Math.exp(-k * d)) / k;
+}
+
+// ---------- build: wordmark ----------
+"Codebase Intelligence".split("").forEach(ch => { const s = document.createElement("span"); s.textContent = ch === " " ? " " : ch; $("wordmark").appendChild(s); });
+
+// ---------- build: graph ----------
+const CLUSTERS = [
+  { name: "Routing & dispatch", color: "#8fb4e3", cx: 1270, cy: 330, r: 175, hub: "Flask.wsgi_app" },
+  { name: "Sessions & signing", color: "#e5a43b", cx: 1530, cy: 610, r: 150, hub: "SecureCookieSessionInterface" },
+  { name: "Templating", color: "#9fc59f", cx: 1220, cy: 820, r: 145, hub: "render_template" },
+  { name: "Blueprints", color: "#c2a6dc", cx: 990, cy: 580, r: 125, hub: "Blueprint.route" },
+  { name: "CLI", color: "#d7a77a", cx: 1640, cy: 280, r: 95, hub: "FlaskGroup" },
+];
+const NODES = [], EDGES = [];
+(function buildGraph() {
+  const r = rng(42);
+  CLUSTERS.forEach((c, ci) => {
+    const n = ci === 4 ? 9 : 17;
+    for (let i = 0; i < n; i++) {
+      const hub = i === 0;
+      const ang = r() * Math.PI * 2, rad = hub ? 0 : (0.3 + 0.7 * Math.sqrt(r())) * c.r;
+      NODES.push({ ci, hub, x: c.cx + Math.cos(ang) * rad, y: c.cy + Math.sin(ang) * rad * 0.85, s: hub ? 15 : 4 + r() * 6, label: hub ? c.hub : null });
+    }
+  });
+  const byC = ci => NODES.map((n, i) => [n, i]).filter(([n]) => n.ci === ci).map(([, i]) => i);
+  CLUSTERS.forEach((c, ci) => {
+    const ids = byC(ci);
+    ids.forEach((id, k) => {
+      if (k > 0) EDGES.push([ids[0], id]);
+      if (r() < .55) { const o = ids[1 + Math.floor(r() * (ids.length - 1))]; if (o !== id) EDGES.push([id, o]); }
+    });
+  });
+  const inter = [[0, 1], [0, 3], [0, 2], [1, 2], [3, 2], [0, 4], [1, 4], [3, 1], [0, 1], [2, 0]];
+  inter.forEach(([a, b]) => { const A = byC(a), B = byC(b); EDGES.push([A[Math.floor(r() * A.length)], B[Math.floor(r() * B.length)]]); });
+  // a few named nodes
+  const named = { 1: [["get_signing_serializer", 3]], 0: [["full_dispatch_request", 5]], 2: [["Environment.get_template", 4]] };
+  Object.entries(named).forEach(([ci, arr]) => { const ids = byC(+ci); arr.forEach(([lbl, k]) => { NODES[ids[k]].label = lbl; NODES[ids[k]].s = 8; }); });
+
+  const ns = "http://www.w3.org/2000/svg", mk = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  CLUSTERS.forEach(c => {
+    c.hull = mk("circle", { cx: c.cx, cy: c.cy, r: c.r * 1.18, fill: c.color, opacity: 0 }); $("gHulls").appendChild(c.hull);
+    c.lbl = mk("text", { x: c.cx, y: c.cy - c.r * 1.18 - 18, "text-anchor": "middle", fill: c.color, "font-family": "Geist Mono", "font-size": 20, "letter-spacing": "1.5", opacity: 0 }); c.lbl.textContent = c.name.toUpperCase(); $("gLabels").appendChild(c.lbl);
+  });
+  EDGES.forEach(e => { const a = NODES[e[0]], b = NODES[e[1]]; const len = Math.hypot(a.x - b.x, a.y - b.y); e.len = len; e.el = mk("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "rgba(237,237,237,.22)", "stroke-width": 1.4, "stroke-dasharray": len, "stroke-dashoffset": len }); $("gEdges").appendChild(e.el); });
+  NODES.forEach((n, i) => {
+    n.d = Math.hypot(n.x - 1250, n.y - 520);
+    n.el = mk("circle", { cx: n.x, cy: n.y, r: 0, fill: "#a1a1a6" }); $("gNodes").appendChild(n.el);
+    if (n.label) { const rt = n.x > 1450; n.tl = mk("text", { x: rt ? n.x - n.s - 10 : n.x + n.s + 10, y: n.y + (rt ? -14 : 6), "text-anchor": rt ? "end" : "start", fill: "#ededed", "font-family": "Geist Mono", "font-size": n.hub ? 19 : 16, opacity: 0 }); n.tl.textContent = n.label; $("gLabels").appendChild(n.tl); }
+  });
+  // query path for local search: open_session -> get_signing_serializer -> hub(sessions) -> wsgi_app hub
+  const sIds = byC(1);
+  const gss = sIds[3], os = sIds[6], sh = sIds[0], wh = byC(0)[0], bh = byC(3)[0];
+  window.PATH = [[wh, sh], [sh, gss], [sh, os], [bh, sh]];
+  window.PATH.forEach(p => { if (!EDGES.some(e => (e[0] === p[0] && e[1] === p[1]) || (e[0] === p[1] && e[1] === p[0]))) { const a = NODES[p[0]], b = NODES[p[1]]; const len = Math.hypot(a.x - b.x, a.y - b.y); const e = [p[0], p[1]]; e.len = len; e.el = mk("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "rgba(237,237,237,.22)", "stroke-width": 1.4, "stroke-dasharray": len, "stroke-dashoffset": len }); $("gEdges").appendChild(e.el); EDGES.push(e); } });
+  window.PULSES = window.PATH.map(p => { const c = mk("circle", { r: 7, fill: "#e5a43b", opacity: 0 }); $("gPulse").appendChild(c); return c; });
+  window.PATH_LINES = window.PATH.map(p => { const a = NODES[p[0]], b = NODES[p[1]]; const l = mk("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "#e5a43b", "stroke-width": 3, opacity: 0 }); $("gPulse").appendChild(l); return l; });
+  window.PATH_NODES = [wh, sh, gss, os, bh];
+})();
+
+// ---------- build: app trace / answer / code ----------
+const TRACE = [
+  ["search_code", "\"session cookie signing\"", "8 hits"],
+  ["lookup_symbol", "SecureCookieSessionInterface", "sessions.py:290"],
+  ["read_lines", "sessions.py:298–318", "21 lines"],
+  ["find_callers", "get_signing_serializer", "2 callers"],
+  ["read_lines", "sessions.py:326–340", "15 lines"],
+];
+$("trace").innerHTML = TRACE.map(([f, a, r]) => `<div class="tr"><span class="ic"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="#4cc38a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="fn">${f}</span><span>(${a})</span><span class="res">→ ${r}</span></div>`).join("");
+// answer tokens: [type, text]
+const ANS = [
+  ["t", "Flask signs the session cookie with "], ["c", "itsdangerous"], ["t", ". "], ["c", "get_signing_serializer"], ["t", " builds a "], ["c", "URLSafeTimedSerializer"],
+  ["t", " from "], ["c", "app.secret_key"], ["t", ", salted with "], ["c", "\"cookie-session\""], ["t", " and HMAC key derivation "], ["k", "sessions.py:298–318"],
+  ["t", ". With no secret key it returns "], ["c", "None"], ["t", " and the session can't be opened "], ["k", "sessions.py:326–340"], ["t", "."],
+];
+const ANS_LEN = ANS.reduce((s, [, x]) => s + x.length, 0);
+function renderAnswer(n) {
+  let left = n, html = "";
+  for (const [ty, tx] of ANS) {
+    if (left <= 0) break;
+    const part = tx.slice(0, left); left -= tx.length;
+    const esc = part.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    if (ty === "t") html += esc;
+    else if (ty === "c") html += `<code>${esc}</code>`;
+    else html += part.length === tx.length ? `<span class="cite" data-c="${tx}">${esc}</span>` : `<span class="cite">${esc}</span>`;
+  }
+  if (n < ANS_LEN) html += `<span class="caret" style="height:28px;width:3px"></span>`;
+  $("answer").innerHTML = html;
+}
+const K = s => `<span style="color:var(--kw)">${s}</span>`, F = s => `<span style="color:var(--fn)">${s}</span>`, S = s => `<span style="color:var(--str)">${s}</span>`, Y = s => `<span style="color:var(--ty)">${s}</span>`, C = s => `<span style="color:var(--com)">${s}</span>`;
+const CODE = [
+  [292, `${K("class")} ${Y("SecureCookieSessionInterface")}(SessionInterface):`],
+  [293, `    salt = ${S('"cookie-session"')}`],
+  [294, `    digest_method = ${F("staticmethod")}(_lazy_sha1)`],
+  [295, `    key_derivation = ${S('"hmac"')}`],
+  [296, `    serializer = session_json_serializer`],
+  [297, ``],
+  [298, `    ${K("def")} ${F("get_signing_serializer")}(self, app):`],
+  [299, `        ${K("if not")} app.secret_key:`],
+  [300, `            ${K("return")} ${K("None")}`],
+  [301, `        signer_kwargs = ${F("dict")}(`],
+  [302, `            key_derivation=self.key_derivation,`],
+  [303, `            digest_method=self.digest_method,`],
+  [304, `        )`],
+  [305, `        ${K("return")} ${Y("URLSafeTimedSerializer")}(`],
+  [306, `            app.secret_key,`],
+  [307, `            salt=self.salt,`],
+  [308, `            serializer=self.serializer,`],
+  [309, `            signer_kwargs=signer_kwargs,`],
+  [310, `        )`],
+  [311, ``],
+  [312, `    ${K("def")} ${F("open_session")}(self, app, request):`],
+  [313, `        s = self.${F("get_signing_serializer")}(app)`],
+  [314, `        ${K("if")} s ${K("is")} ${K("None")}:`],
+  [315, `            ${K("return")} ${K("None")}  ${C("# no secret key set")}`],
+];
+$("codeBody").innerHTML = CODE.map(([n, h]) => `<div class="cl"><div class="bg"></div><div class="bd"></div><span class="ln">${n}</span><span class="tx">${h || " "}</span></div>`).join("");
+// renumber the header to what is shown
+$("codeHead").innerHTML = `src/flask/sessions.py <b>:298–310</b>`;
+ANS[11][1] = "sessions.py:298–310"; ANS[15][1] = "sessions.py:312–315";
+
+// ---------- render(t) ----------
+const URL_STR = "https://github.com/pallets/flask";
+const Q_STR = "How are session cookies signed?";
+
+function render(t) {
+  // grain jitter (deterministic)
+  const f = Math.floor(t * 30);
+  $("grain").style.transform = `translate(${(f * 37) % 50 - 25}px, ${(f * 53) % 50 - 25}px)`;
+
+  // white flash at 8.0 and 39.0
+  const fl = Math.max(t >= 7.98 ? Math.exp(-(t - 7.98) * 9) * (t < 8.6 ? 1 : 0) : 0, t >= 38.98 && t < 39.6 ? Math.exp(-(t - 38.98) * 10) * .7 : 0);
+  $("flash").style.opacity = fl * .85;
+
+  // ===== S1 + S2 (0 – 8.0) =====
+  if (setScene("s1", t < 8.0 ? 1 : 0)) {
+    const y = wallPos(t);
+    document.querySelectorAll(".col").forEach((c, i) => { c.style.transform = `translateY(${-(y * c.dataset.speed) - c.dataset.off}px)`; c.style.filter = `blur(${clamp((t - 2.6) * 0.8, 0, 1.6) * (1 - P(t, 4.6, 5.2))}px)`; });
+    // wall dims as hero line appears, zoom in S2
+    const z = 1 + eio(P(t, 5.3, 7.9)) * 1.6;
+    $("wall").style.transform = `scale(${z})`;
+    $("wall").style.opacity = lerp(.55, .14, P(t, 4.8, 5.6));
+    $("s1shade").style.opacity = 1 - P(t, 4.6, 5.0) * .6;
+
+    // headlines with slam
+    const H = [["h1a", .15, 1.6], ["h1b", 1.6, 3.05], ["h1c", 3.05, 4.65]];
+    $("h1a").innerHTML = `${fmt(1284 * eo(P(t, .15, 1.2)))} files.`;
+    $("h1b").innerHTML = `${fmt(312906 * eo(P(t, 1.6, 2.6)))} lines.`;
+    H.forEach(([id, a, b]) => {
+      const pin = eo(P(t, a, a + .35)), pout = P(t, b - .18, b);
+      const el = $(id);
+      el.style.opacity = t < a || t > b ? 0 : pin * (1 - pout);
+      el.style.transform = `translateY(-50%) scale(${lerp(1.25, 1, pin) + pout * .25})`;
+      el.style.filter = `blur(${(1 - pin) * 14 + pout * 10}px)`;
+    });
+    $("h1c").style.fontSize = "120px";
+
+    // hero line
+    const hp = eo(P(t, 4.9, 5.5));
+    $("hero").style.opacity = hp;
+    $("hero").style.transform = `translate(-50%,-50%) scale(${lerp(.92, 1, hp) * (1 + eio(P(t, 5.3, 7.9)) * .55)})`;
+    const mk = eio(P(t, 5.6, 6.2));
+    $("hero").querySelector(".mark").style.transform = `scaleX(${mk})`;
+    $("hero").querySelector(".t").style.filter = mk > .5 ? "brightness(0.18) saturate(0)" : "none";
+    $("hero").querySelector(".t").style.color = mk > .5 ? "#1a1206" : "";
+    // caption
+    $("s2a").style.opacity = eo(P(t, 5.9, 6.4)) * (1 - P(t, 7.5, 7.8));
+    $("s2b").style.opacity = eo(P(t, 6.7, 7.1)) * (1 - P(t, 7.5, 7.8));
+    $("s2cap").style.transform = `translateY(${(1 - eo(P(t, 5.9, 6.5))) * 30}px)`;
+  }
+
+  // ===== S3 logo (8.0 – 10.8) =====
+  if (setScene("s3", win(t, 8.0, 10.8, .05, .3))) {
+    const lp = back(P(t, 8.02, 8.55));
+    $("logoMark").style.transform = `scale(${lp}) rotate(${(1 - eo(P(t, 8.02, 8.7))) * -90}deg)`;
+    $("lmPath").setAttribute("stroke-dashoffset", 1 - eio(P(t, 8.3, 8.9)));
+    [...$("wordmark").children].forEach((s, i) => { const p = eo(P(t, 8.35 + i * .028, 8.85 + i * .028)); s.style.opacity = p; s.style.transform = `translateY(${(1 - p) * 60}px)`; s.style.filter = `blur(${(1 - p) * 10}px)`; });
+    const tp = eo(P(t, 9.0, 9.5));
+    $("tagline").style.opacity = tp; $("tagline").style.transform = `translateY(${(1 - tp) * 20}px)`;
+    const m = eio(P(t, 9.55, 9.95));
+    const hlm = $("tagline").querySelector(".mark"); hlm.style.transform = `scaleX(${m})`;
+    $("tagline").querySelector(".txt").style.color = m > .4 ? "#1a1206" : "var(--text)";
+    $("s3").style.transform = `translateY(${-P(t, 10.5, 10.8) * 60}px) scale(${1 + P(t, 8, 10.8) * .03})`;
+  }
+
+  // ===== S4 indexing (10.8 – 16.9) =====
+  if (setScene("s4", win(t, 10.8, 16.9, .3, .3))) {
+    $("s4a").style.opacity = eo(P(t, 10.9, 11.3)); $("s4b").style.opacity = eo(P(t, 11.5, 11.9));
+    const ub = eo(P(t, 10.95, 11.5));
+    $("urlBox").style.opacity = ub; $("urlBox").style.transform = `translateY(${(1 - ub) * 40}px) scale(${1 - (P(t, 12.55, 12.62) - P(t, 12.62, 12.75)) * .02})`;
+    const nch = Math.floor(URL_STR.length * P(t, 11.45, 12.4));
+    const caretOn = Math.floor(t * 2.5) % 2 === 0 || (t > 11.45 && t < 12.4);
+    $("urlText").innerHTML = (nch === 0 ? `` : URL_STR.slice(0, nch)) + (t < 12.6 && caretOn ? `<span class="caret"></span>` : "") + (nch === 0 ? `<span class="ph">github.com/owner/repo</span>` : "");
+    const pressed = P(t, 12.55, 12.65) - P(t, 12.65, 12.85);
+    $("idxBtn").style.transform = `scale(${1 - pressed * .08})`;
+    $("idxBtn").style.boxShadow = `0 0 ${60 * P(t, 12.6, 12.9) * (1 - P(t, 13.4, 14))}px rgba(229,164,59,.7)`;
+
+    const steps = [[12.9, 13.5], [13.5, 14.6], [14.6, 15.5], [15.5, 16.3]];
+    steps.forEach(([a, b], i) => {
+      const el = $("st" + i), ap = eo(P(t, 12.75 + i * .09, 13.25 + i * .09));
+      el.style.opacity = ap; el.style.transform = `translateY(${(1 - ap) * 60}px)`;
+      const active = t >= a && t < b, done = t >= b;
+      el.style.borderColor = active ? "rgba(229,164,59,.55)" : done ? "rgba(76,195,138,.35)" : "var(--hair)";
+      el.style.background = active ? "#1d1b17" : "var(--card)";
+      el.querySelector(".bar").style.width = (P(t, a, b) * 100) + "%";
+      el.querySelector(".bar").style.opacity = done ? 0 : 1;
+      const ind = el.querySelector(".ind");
+      const ck = back(P(t, b, b + .3));
+      ind.innerHTML = done ? `<span class="chk" style="transform:scale(${ck})"><svg width="18" height="18" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="#0b0b0c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` : active ? `<span class="dot" style="opacity:${.4 + .6 * Math.abs(Math.sin(t * 7))}"></span>` : "";
+      el.querySelector(".big").style.color = t < a ? "var(--text3)" : "var(--text)";
+    });
+    $("b1").textContent = fmt(1103 * eio(P(t, 13.5, 14.5)));
+    $("b2").textContent = fmt(4812 * eio(P(t, 14.6, 15.45)));
+    $("b3").textContent = Math.round(100 * P(t, 15.5, 16.25)) + "%";
+    $("s4").style.transform = `scale(${1 + P(t, 16.6, 16.9) * .08})`;
+    $("s4").style.filter = `blur(${P(t, 16.6, 16.9) * 8}px)`;
+  }
+
+  // ===== S5 graph (16.8 – 23.3) =====
+  if (setScene("s5", win(t, 16.8, 23.3, .3, .35))) {
+    const tint = eio(P(t, 19.7, 20.5));
+    NODES.forEach(n => {
+      const a = 16.9 + (n.d / 900) * 1.4;
+      const p = back(P(t, a, a + .35));
+      const onPath = window.PATH_NODES.includes(NODES.indexOf(n));
+      const dim = P(t, 21.0, 21.4) * (onPath ? 0 : .6);
+      n.el.setAttribute("r", Math.max(0, n.s * p * (onPath && t > 21.1 ? 1 + .35 * Math.abs(Math.sin((t - 21.1) * 5)) : 1)));
+      const c = CLUSTERS[n.ci].color;
+      n.el.setAttribute("fill", tint > .02 ? c : "#a1a1a6");
+      n.el.setAttribute("opacity", (lerp(.7, 1, tint)) * (1 - dim));
+      if (n.tl) n.tl.setAttribute("opacity", eo(P(t, 20.2, 20.7)) * (n.hub || onPath ? 1 : .8) * (1 - P(t, 21.0, 21.4) * (onPath ? 0 : .7)));
+    });
+    EDGES.forEach((e, i) => {
+      const a = 17.5 + (i / EDGES.length) * 1.7;
+      const p = eio(P(t, a, a + .5));
+      e.el.setAttribute("stroke-dashoffset", e.len * (1 - p));
+      e.el.setAttribute("opacity", 1 - P(t, 21.0, 21.4) * .55);
+    });
+    CLUSTERS.forEach(c => { c.hull.setAttribute("opacity", tint * .07); c.lbl.setAttribute("opacity", eo(P(t, 20.0, 20.5)) * .95); });
+    // local-search path
+    window.PATH.forEach((p, i) => {
+      const a = NODES[p[0]], b = NODES[p[1]];
+      const s = 21.2 + i * .32, k = eio(P(t, s, s + .45));
+      const L = window.PATH_LINES[i];
+      L.setAttribute("x2", lerp(a.x, b.x, k)); L.setAttribute("y2", lerp(a.y, b.y, k)); L.setAttribute("opacity", k > 0 ? .95 : 0);
+      const pu = window.PULSES[i];
+      pu.setAttribute("cx", lerp(a.x, b.x, k)); pu.setAttribute("cy", lerp(a.y, b.y, k)); pu.setAttribute("opacity", k > 0 && k < 1 ? 1 : 0);
+    });
+    // camera drift
+    const cz = 1 + eio(P(t, 16.8, 23.3)) * .1;
+    $("gRoot").setAttribute("transform", `translate(${1300 - 1300 * cz - 20 * P(t, 16.8, 23.3)} ${560 - 560 * cz}) scale(${cz})`);
+    const cp = eo(P(t, 17.2, 17.8)), cp2 = eo(P(t, 17.6, 18.2));
+    $("s5h").style.opacity = cp; $("s5h").style.transform = `translateY(${(1 - cp) * 40}px)`;
+    $("s5p").style.opacity = cp2; $("s5p").style.transform = `translateY(${(1 - cp2) * 30}px)`;
+    $("s5").style.transform = `scale(${1 + P(t, 23.0, 23.3) * .06})`;
+  }
+
+  // ===== S6 app (23.2 – 33.5) =====
+  if (setScene("s6", win(t, 23.2, 33.5, .35, .35))) {
+    const wp = eo(P(t, 23.2, 23.9));
+    const pushIn = eio(P(t, 31.2, 33.3));
+    $("win").style.transform = `translateY(${(1 - wp) * 80}px) scale(${lerp(.94, 1, wp) * (1 + pushIn * .1)}) translateX(${-pushIn * 70}px)`;
+    $("s6cap").style.opacity = eo(P(t, 23.5, 24.0)) * (1 - pushIn);
+    // composer typing then send
+    const nq = Math.floor(Q_STR.length * P(t, 23.9, 25.0));
+    const sent = t >= 25.15;
+    $("cq").innerHTML = sent ? `<span style="color:var(--text3)">Ask a follow-up…</span>` : Q_STR.slice(0, nq) + (Math.floor(t * 2.5) % 2 === 0 || t < 25 ? `<span class="caret" style="height:30px"></span>` : "");
+    $("sendBtn").style.transform = `scale(${1 - (P(t, 25.0, 25.08) - P(t, 25.08, 25.25)) * .15})`;
+    const qp = eo(P(t, 25.15, 25.6));
+    $("qcard").style.opacity = qp; $("qcard").style.transform = `translateY(${(1 - qp) * 600}px)`;
+    // trace
+    [...$("trace").children].forEach((row, i) => {
+      const a = 25.6 + i * .5, p = eo(P(t, a, a + .3));
+      row.style.opacity = p; row.style.transform = `translateX(${(1 - p) * -30}px)`;
+      row.querySelector(".ic svg").style.opacity = t > a + .35 ? 1 : 0;
+      row.querySelector(".ic").style.borderColor = t > a + .35 ? "rgba(76,195,138,.6)" : "var(--accent)";
+      row.querySelector(".res").style.opacity = t > a + .35 ? 1 : 0;
+    });
+    // answer
+    renderAnswer(t < 28.1 ? 0 : Math.floor(ANS_LEN * P(t, 28.1, 30.3)));
+    // citation click
+    const cites = $("answer").querySelectorAll(".cite[data-c]");
+    if (cites[0]) { const pul = P(t, 30.45, 30.6) - P(t, 30.6, 30.8); cites[0].style.transform = `scale(${1 + pul * .12})`; cites[0].style.boxShadow = t > 30.45 ? `0 0 0 ${3 + 8 * (1 - P(t, 30.45, 31.0))}px rgba(229,164,59,${.4 * (1 - P(t, 30.45, 31.2))})` : "none"; cites[0].style.background = t > 30.45 ? "rgba(229,164,59,.28)" : ""; }
+    const cpn = eo(P(t, 30.6, 31.2));
+    $("codePanel").style.transform = `translateX(${(1 - cpn) * 100}%)`;
+    $("chat").style.right = (cpn * 820) + "px";
+    $("chat").style.left = lerp(300, 0, cpn) + "px";
+    $("side").style.transform = `translateX(${-cpn * 300}px)`;
+    $("trace").style.fontSize = "";
+    [...$("trace").children].forEach(r => r.style.fontSize = lerp(21, 19, cpn) + "px");
+    $("answer").style.fontSize = lerp(28, 25, cpn) + "px";
+    [...$("codeBody").children].forEach((row, i) => {
+      const n = CODE[i][0];
+      const inR = n >= 298 && n <= 310;
+      const s = 31.15 + (n - 298) * .035;
+      row.querySelector(".bg").style.transform = `scaleX(${inR ? eio(P(t, s, s + .3)) : 0})`;
+      row.querySelector(".bd").style.transform = `scaleY(${inR ? eo(P(t, s, s + .2)) : 0})`;
+      row.style.opacity = inR || t < 31.0 ? 1 : lerp(1, .45, P(t, 31.4, 31.9));
+    });
+    $("s6").style.filter = `blur(${P(t, 33.2, 33.5) * 10}px)`;
+  }
+
+  // ===== S7 stats (33.4 – 39.0) =====
+  if (setScene("s7", win(t, 33.4, 39.0, .15, .15))) {
+    $("grid").style.transform = `translate(${-(t - 33.4) * 40}px, ${-(t - 33.4) * 22}px)`;
+    $("grid").style.opacity = .7;
+    const T0 = 33.45, D = 1.4;
+    [...document.querySelectorAll(".stat")].forEach((el, i) => {
+      const a = T0 + i * D, b = a + D;
+      const pin = eo(P(t, a, a + .32)), pout = P(t, b - .12, b);
+      const vis = t >= a && t < b + (i === 3 ? .5 : 0);
+      el.style.opacity = vis ? pin * (i === 3 ? 1 - P(t, 38.8, 39.0) : 1 - pout) : 0;
+      el.style.transform = `scale(${lerp(1.5, 1, pin) - (i === 3 ? 0 : pout * .1)})`;
+      el.style.filter = `blur(${(1 - pin) * 18}px)`;
+      el.querySelector(".s").style.opacity = eo(P(t, a + .25, a + .6));
+      el.querySelector(".rule").style.width = (eio(P(t, a + .15, a + .7)) * 220) + "px";
+    });
+    // camera shake on each slam
+    let sh = 0; for (let i = 0; i < 4; i++) { const a = T0 + i * D; if (t >= a && t < a + .25) sh = (1 - P(t, a, a + .25)) * 10; }
+    $("s7").style.transform = `translate(${Math.sin(t * 90) * sh}px, ${Math.cos(t * 77) * sh}px)`;
+  }
+
+  // ===== S8 end (39.0 – 44.5) =====
+  if (setScene("s8", t >= 39.0 ? 1 - P(t, 43.8, 44.5) : 0)) {
+    const mp = back(P(t, 39.05, 39.5));
+    $("endMark").style.transform = `scale(${mp})`;
+    const lp = eo(P(t, 39.25, 39.85));
+    $("endLine").style.opacity = lp; $("endLine").style.transform = `translateY(${(1 - lp) * 50}px)`; $("endLine").style.filter = `blur(${(1 - lp) * 12}px)`;
+    const m = eio(P(t, 40.1, 40.55));
+    $("endLine").querySelector(".mark").style.transform = `scaleX(${m})`;
+    $("endAsk").style.color = m > .4 ? "#1a1206" : "var(--text)";
+    const sp = eo(P(t, 40.6, 41.1)), up = eo(P(t, 41.0, 41.5));
+    $("endSub").style.opacity = sp; $("endSub").style.transform = `translateY(${(1 - sp) * 20}px)`;
+    $("endUrl").style.opacity = up; $("endUrl").style.transform = `translateY(${(1 - up) * 20}px)`;
+    $("s8").style.transform = `scale(${1 + P(t, 39, 44.5) * .04})`;
+  }
+}
+window.render = render;
+window.DURATION = 44.5;
+// preview: ?t=12.3 renders a still, otherwise plays in real time
+const qs = new URLSearchParams(location.search);
+if (qs.has("t")) render(parseFloat(qs.get("t")));
+else if (!qs.has("capture")) { const t0 = performance.now(); (function loop() { const t = ((performance.now() - t0) / 1000) % window.DURATION; render(t); requestAnimationFrame(loop); })(); }
+</script>
+</body>
+</html>

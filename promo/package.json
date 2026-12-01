@@ -1,0 +1,15 @@
+{
+  "name": "codebase-intelligence-promo",
+  "private": true,
+  "description": "Promo video for Codebase Intelligence, rendered from HTML with Playwright and ffmpeg",
+  "scripts": {
+    "audio": "python3 soundtrack.py",
+    "stills": "node render.js --stills 1,6.8,9.8,14,22.2,32.5,34.5,41.5",
+    "render": "python3 soundtrack.py && node render.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "playwright": "^1.49.0"
+  }
+}
