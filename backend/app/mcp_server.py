@@ -36,6 +36,7 @@ INSTRUCTIONS = """Codebase Intelligence has indexed GitHub repositories into a c
 Use list_repos first to see which repositories are available; pass one as `repo` (owner/name) to the other tools. With only one repository indexed, `repo` can be left out.
 
 - An unfamiliar repository: onboarding_tour first.
+- Why code is the way it is, or when and by whom it changed: code_history.
 - Questions about structure: repo_map, then list_modules.
 - A named function, class or method: find_symbol or read_symbol, then get_callers / get_callees.
 - A concept or behaviour: search_code, then read_code on the best hits.
@@ -118,7 +119,14 @@ class CodeIndex:
         if cached:  # re-indexed in the web app since we last looked
             self.services.retriever.invalidate(record.id)
         s = self.services
-        tools = CodeTools(record.id, s.retriever, s.store, s.knowledge.load(record.id), s.graphs.load(record.id))
+        tools = CodeTools(
+            record.id,
+            s.retriever,
+            s.store,
+            s.knowledge.load(record.id),
+            s.graphs.load(record.id),
+            history=s.histories.load(record.id) if s.histories else None,
+        )
         self._cache[record.id] = _Cached(key, tools)
         return tools
 
@@ -228,6 +236,19 @@ def build_server(index: CodeIndex):
     def list_files(folder: str | None = None, repo: str | None = None) -> str:
         """List indexed files, optionally only those under a folder such as 'src/app/api'."""
         return call(index.run, "list_files", repo, folder=folder)
+
+    @server.tool(annotations=read_only)
+    def code_history(
+        name: str | None = None,
+        path: str | None = None,
+        start_line: int | None = None,
+        end_line: int | None = None,
+        repo: str | None = None,
+    ) -> str:
+        """Git history of code: the commits that wrote the current lines of a function, class or method (by
+        name), or of a file's line range, with their messages, authors and dates. Use it to answer why code
+        is the way it is, and when or by whom it changed."""
+        return call(index.run, "get_history", repo, name=name, path=path, start_line=start_line, end_line=end_line)
 
     @server.tool(annotations=read_only)
     def onboarding_tour(repo: str | None = None) -> str:

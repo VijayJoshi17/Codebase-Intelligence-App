@@ -78,3 +78,9 @@ export const safeStorage = {
     }
   },
 };
+
+/** A commit's date, e.g. "8 Nov 2024". */
+export function commitDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso.slice(0, 10) : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}

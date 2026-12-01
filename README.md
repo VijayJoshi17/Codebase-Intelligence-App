@@ -16,6 +16,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Query expansion**: before searching, the model guesses the identifiers the answering code likely contains ("default retry settings" → `defaultRetryOptions`), which are searched with the question. See [Query expansion](#query-expansion).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
 - **Guided tour for onboarding**: one page that shows where to start in a repository: the files to read first (entry points, then the most central files) with their key classes and functions, a map of the modules and which ones build on which, and an optional guide written by the model and saved per commit. See [Guided tour](#guided-tour).
+- **Git history: why the code is the way it is**: indexing keeps the last 300 commits' messages and who last changed each line, so answers to *why*, *when* and *who* questions quote the commits that wrote the code, Deep mode and the MCP server get a `get_history` tool, and the code panel lists the commits behind the lines you're reading. See [Git history](#git-history).
 - **Change impact analysis**: paste a diff or a GitHub pull request and see what it affects: the functions it changes, the code that calls them (callers of callers, up to six levels), the files that import a changed file, the tests that exercise it and the modules it reaches, with a risk grade and an optional review from the model. See [Change impact analysis](#change-impact-analysis).
 - **MCP server for coding agents**: Claude Code, Cursor and other MCP clients can search your indexed repositories, follow the call graph and run impact analysis through the same tools Deep mode uses. See [MCP server](#mcp-server).
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
@@ -128,7 +129,7 @@ In the benchmark this raised file recall on architecture questions from 54% to 1
 
 Switch **Fast / Deep** under the question box. Deep mode runs a short research loop instead of a single retrieval pass:
 
-1. The model gets nine tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `repo_map`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
+1. The model gets ten tools: `search_code`, `find_symbol`, `read_symbol`, `read_code`, `get_callees`, `get_callers`, `get_history`, `repo_map`, `list_modules`, `list_files`. They're thin wrappers around the hybrid search, the knowledge graph and the indexed chunks.
 2. It calls tools, reads the results and decides what to look at next, up to `AGENT_MAX_STEPS` (6) calls.
 3. It answers from what it read, and everything it read becomes the answer's sources. If it runs out of steps, the answer is written from the gathered evidence. If it tries to answer without looking anything up, a search runs first so the answer is grounded.
 
@@ -143,6 +144,21 @@ Open **Tour** for an onboarding view of the repository, built from the index wit
 - **Modules**: each module's summary, the modules it uses and is used by, its key symbols and its files.
 
 **Write the guide** has the model read the README, the central files and the modules, and write a short onboarding guide: what the project is, how the code is organised, how the main path through it works, what to read in which order, and where to make common changes, with clickable citations. It's saved for the indexed commit, so it's written once and opens instantly afterwards; **Rewrite** makes a new one, and re-indexing a new commit starts fresh.
+
+## Git history
+
+Code shows *what* happens; commit messages often say *why*. While a repository is indexed, the last `GIT_HISTORY_COMMITS` (300) commits are fetched and two things are kept before the clone is deleted:
+
+- **The log**: each commit's message, author, date and the files it touched (`git log --name-only`).
+- **Blame**: for every source file those commits touched, which commit last changed each line (`git blame -w`), stored as runs of lines. Lines older than the window count as "older"; in a repository with fewer commits than the window, the first commit is credited with what it wrote.
+
+Any line range, such as a function or a citation, then maps to the commits that wrote its current lines and how many lines each wrote. That's used in three places:
+
+- **Answers**: in Fast mode, a question about *why*, *when*, *who* or *what changed* adds the history of the retrieved code (commit subjects and messages) to the prompt, and the model cites commits by their short hash. Deep mode and the MCP server get a `get_history` (`code_history` in MCP) tool for a function, class, method or line range.
+- **The code panel**: under any cited or opened code, **Who wrote these lines** lists the commits behind them, with their messages and links to GitHub.
+- **The API**: `GET /api/repos/{id}/history`.
+
+Collecting history takes about a second for a repository like Flask (300 commits, 23 files blamed) and is capped at 90 seconds; if it fails, indexing carries on without it. Set `GIT_HISTORY_COMMITS=0` to clone only the latest commit, as before.
 
 ## Change impact analysis
 
@@ -170,6 +186,7 @@ Pull requests are fetched from the GitHub API (set `GITHUB_TOKEN` for private re
 | `read_code` | Read a line range of a file |
 | `get_callers`, `get_callees` | Follow the call graph |
 | `repo_map`, `list_modules`, `list_files` | The most central files, the modules GraphRAG found, and the file list |
+| `code_history` | [Git history](#git-history) of a function or line range: the commits that wrote it, with their messages |
 | `onboarding_tour` | The [guided tour](#guided-tour) as text: the files to read first and the modules with what each depends on |
 | `analyze_impact` | [Change impact analysis](#change-impact-analysis) of a diff or pull request URL |
 
@@ -355,6 +372,7 @@ All settings go in `backend/.env` (see `backend/.env.example`):
 | `DATA_DIR` | `data` | Vector store, graphs, repo registry |
 | `TOP_K` | `8` | Chunks passed to the model per question |
 | `MAX_FILE_BYTES` | `200000` | Skip files larger than this |
+| `GIT_HISTORY_COMMITS` | `300` | Commits of git history to keep (commit messages and who last changed each line); `0` turns history off and clones only the latest commit |
 | `GRAPH_SUMMARY_LIMIT` | `24` | Modules the LLM summarises while indexing (`0` for faster indexing) |
 | `COMMUNITY_TOP_K` | `3` | Module summaries per specific question (`COMMUNITY_TOP_K_BROAD`: `8` for broad ones) |
 | `MAX_GRAPH_CHUNKS` | `4` | Code chunks added by walking the call graph |
@@ -391,6 +409,7 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
 | `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
+| `GET` | `/api/repos/{id}/history?path=&start=&end=` | The commits that wrote those lines (most lines first, with their messages and GitHub links), how many lines are older than the history window, and the file's recent commits. `available` is false when no history was recorded |
 | `GET` | `/api/repos/{id}/tour` | The guided tour: `stops` (files to read first with their key symbols), `modules` (with `layer`, `depends_on`, `used_by`), module `edges`, and the saved `guide` for the indexed commit, if any |
 | `POST` | `/api/repos/{id}/tour/guide` | `{refresh}`: NDJSON stream of the written guide as `token` events, then `done` or `error`. Served from the saved copy unless `refresh` is set |
 | `POST` | `/api/repos/{id}/impact` | `{diff}` or `{pr_url}`, plus `max_depth` (1-6, default 3) and `explain`: NDJSON stream of one `impact` event with the report (changed symbols, affected callers with their depth, dependent files, tests, modules, risk and reasons), then the model's review as `token` events if `explain` is set, then `done` or `error` |

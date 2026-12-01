@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from app.core.config import Settings
 from app.services.agent import Agent
 from app.services.graph import GraphStore
+from app.services.history import HistoryStore
 from app.services.indexer import Indexer
 from app.services.knowledge_graph import KnowledgeGraphStore
 from app.services.llm import Embedder, Generator, ProviderStatus, build_provider
@@ -28,6 +29,7 @@ class Services:
     retriever: Retriever
     indexer: Indexer
     agent: Agent
+    histories: HistoryStore | None = None
 
     def llm_status(self) -> ProviderStatus:
         """Whether the configured provider can be used right now (key set / Ollama running + models pulled)."""
@@ -50,6 +52,7 @@ def build_services(
     graphs = GraphStore(settings.graph_dir)
     knowledge = KnowledgeGraphStore(settings.graph_dir)
     retriever = Retriever(settings, store, graphs, embedder, knowledge, expander=QueryExpander(generator))
+    histories = HistoryStore(settings.graph_dir)
     indexer_kwargs = {"clone": clone} if clone else {}
     indexer = Indexer(
         settings,
@@ -60,7 +63,10 @@ def build_services(
         generator=generator,
         knowledge=knowledge,
         on_indexed=retriever.invalidate,
+        histories=histories,
         **indexer_kwargs,
     )
     agent = Agent(settings, retriever, store, generator)
-    return Services(settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer, agent)
+    return Services(
+        settings, registry, store, graphs, knowledge, embedder, generator, retriever, indexer, agent, histories
+    )

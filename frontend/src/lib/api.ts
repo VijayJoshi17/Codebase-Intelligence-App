@@ -1,5 +1,5 @@
 import { readNdjson } from "./ndjson";
-import type { ChatEvent, ChatMode, Chunk, GraphData, GuideEvent, Health, ImpactEvent, ImpactRequest, Repo, RepoFile, Tour } from "./types";
+import type { ChatEvent, ChatMode, Chunk, GraphData, GuideEvent, Health, ImpactEvent, ImpactRequest, LineHistory, Repo, RepoFile, Tour } from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
@@ -45,6 +45,8 @@ export const api = {
   files: (id: string) => request<RepoFile[]>(`/api/repos/${enc(id)}/files`),
   chunks: (id: string, path: string) => request<Chunk[]>(`/api/repos/${enc(id)}/chunks?path=${enc(path)}`),
   tour: (id: string) => request<Tour>(`/api/repos/${enc(id)}/tour`),
+  history: (id: string, path: string, start: number, end: number) =>
+    request<LineHistory>(`/api/repos/${enc(id)}/history?path=${enc(path)}&start=${start}&end=${end}`),
   graph: (id: string, includeIsolated = false) =>
     request<GraphData>(`/api/repos/${enc(id)}/graph?include_isolated=${includeIsolated}`),
 

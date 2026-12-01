@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from app.core.config import Settings
 from app.services.generation import SYSTEM_PROMPT, build_prompt, trim_history
 from app.services.graph import Graph
+from app.services.history import RepoHistory, render_range
 from app.services.knowledge_graph import Community, KnowledgeGraph, Symbol
 from app.services.llm import AgentMessage, AgentReply, ChatTurn, Generator, ToolCall, ToolSpec, ToolsUnsupported
 from app.services.repo_map import central_files, ensure_ranked, render_repo_map
@@ -41,6 +42,7 @@ How to work:
 - If the question names a function, class or method, start with find_symbol or read_symbol.
 - If it asks about a concept or behaviour, start with search_code using words likely to appear in the code.
 - If it asks about the purpose or structure of the project, start with repo_map (the most central files and their key symbols), then list_modules.
+- If it asks why code is the way it is, or when or by whom it changed, read the code, then use get_history on it.
 - Read code before relying on it. Follow calls with get_callees or get_callers when the answer depends on what happens next.
 - Use at most {max_steps} tool calls in total, then answer. Stop as soon as you can answer.
 
@@ -123,6 +125,20 @@ TOOLS = [
         _schema({}, []),
     ),
     ToolSpec(
+        "get_history",
+        "Git history of code: the commits that wrote the current lines of a function, class or method (by name),"
+        " or of a file's line range, with their messages, authors and dates. Use it for why/when/who questions.",
+        _schema(
+            {
+                "name": {"type": "string", "description": "A function, class or method, e.g. 'Signer.sign'"},
+                "path": {"type": "string", "description": "Or a file path"},
+                "start_line": {"type": "integer"},
+                "end_line": {"type": "integer"},
+            },
+            [],
+        ),
+    ),
+    ToolSpec(
         "list_files",
         "List indexed files, optionally only those under a folder.",
         _schema({"folder": {"type": "string", "description": "e.g. 'src/app/api'"}}, []),
@@ -171,6 +187,7 @@ class CodeTools:
     graph: Graph
     evidence: dict[str, RetrievedChunk] = field(default_factory=dict)
     modules: dict[int, Community] = field(default_factory=dict)
+    history: RepoHistory | None = None
 
     # -- helpers ---------------------------------------------------------------
     def _remember(self, chunk: StoredChunk, note: str, priority: bool = False) -> None:
@@ -347,6 +364,50 @@ class CodeTools:
             index, "list_modules", "Listed modules", f"{len(communities)} modules"
         )
 
+    def _tool_get_history(
+        self,
+        index: int,
+        name: str = "",
+        path: str = "",
+        start_line: int | None = None,
+        end_line: int | None = None,
+        **_,
+    ) -> tuple[str, Step]:
+        if not self.history:
+            return (
+                "No git history was recorded for this repository (re-index with GIT_HISTORY_COMMITS above 0).",
+                Step(index, "get_history", "Looked for git history", "none recorded", error=True),
+            )
+        label = None
+        if name:
+            found = self._symbols(name, limit=1)
+            if not found:
+                return f"No symbol matching '{name}'.", Step(
+                    index, "get_history", f"Looked for {name}", "no match", error=True
+                )
+            sym = found[0]
+            target, start, end, label = sym.path, sym.start_line, sym.end_line, sym.qualname
+        elif path:
+            target = self._resolve_path(path)
+            if not target:
+                return f"No indexed file '{path}'.", Step(
+                    index, "get_history", f"Looked for {path}", "not found", error=True
+                )
+            start = int(start_line) if start_line is not None else 1
+            end = int(end_line) if end_line is not None else 10**6
+        else:
+            return "Give a name or a path.", Step(index, "get_history", "Asked for history", "no target", error=True)
+        text = render_range(self.history, target, start, min(end, 10**6), label)
+        commits = len([c for c, _ in self.history.lines_by_commit(target, start, end) if c])
+        what = label or target
+        return text, Step(
+            index,
+            "get_history",
+            f"Read the history of {what}",
+            f"{commits} commit{'s' if commits != 1 else ''}",
+            {"path": target, "start": start, "end": end} if end < 10**6 else None,
+        )
+
     def _tool_list_files(self, index: int, folder: str = "", **_) -> tuple[str, Step]:
         prefix = folder.strip().strip("/")
         # Match the folder anywhere in the path, so "itsdangerous" finds "src/itsdangerous/...".
@@ -492,6 +553,7 @@ class Agent:
         graph: Graph,
         standalone: str | None = None,
         expansion: str | None = None,
+        git_history: RepoHistory | None = None,
     ) -> Iterator[dict]:
         """Yields ``step`` events, then one ``sources`` event, then answer ``token`` events.
 
@@ -500,7 +562,7 @@ class Agent:
         """
         standalone = standalone or question
         max_steps = max(1, self.settings.agent_max_steps)
-        tools = CodeTools(repo_id, self.retriever, self.store, kg, graph)
+        tools = CodeTools(repo_id, self.retriever, self.store, kg, graph, history=git_history)
         system = AGENT_SYSTEM.format(repo=repo_name, max_steps=max_steps)
 
         earlier = trim_history(history, self.settings.history_turns)
