@@ -88,7 +88,7 @@ def whoosh(at, dur=0.6, f0=300, f1=3500, p0=-0.6, p1=0.6, gain=0.5, peak=0.65):
     x = np.arange(n) / n
     w = svf_sweep(noise(n), f0, f1, q=1.4)
     e = np.where(x < peak, (x / peak) ** 2, ((1 - x) / (1 - peak)) ** 1.5)
-    place(sfx, pan(w * e, np.linspace(p0, p1, n)), at - dur * peak, gain)
+    place(sfx, pan(w * e, np.linspace(p0, p1, n)), at - dur * peak, gain * 0.55)
 
 
 def hit(at, gain=1.0, sub=50, length=1.6, bright=2500, p=0.0, duck_amt=0.55):
@@ -96,13 +96,12 @@ def hit(at, gain=1.0, sub=50, length=1.6, bright=2500, p=0.0, duck_amt=0.55):
     x = np.arange(n) / SR
     f = sub + sub * 1.8 * np.exp(-x * 22)
     body = np.sin(2 * np.pi * np.cumsum(f) / SR) * env(n, 0.001, length * 0.28)
-    crack = butter(noise(n), "lowpass", bright) * env(n, 0.0005, 0.06) * 1.3
-    click = butter(noise(n), "highpass", 3000) * env(n, 0.0002, 0.004) * 0.8
-    place(sfx, pan(np.tanh((body * 1.2 + crack + click) * 1.4), p), at, gain)
+    crack = butter(noise(n), "lowpass", min(bright, 900)) * env(n, 0.004, 0.08) * 0.5
+    place(sfx, pan(body + crack, p), at, gain * 0.4)
     i = int(at * SR)
     m = min(N - i, int(1.2 * SR))
     if m > 0:
-        duck[i:i + m] = np.minimum(duck[i:i + m], 1 - duck_amt * np.exp(-np.arange(m) / SR / 0.35))
+        duck[i:i + m] = np.minimum(duck[i:i + m], 1 - 0.4 * duck_amt * np.exp(-np.arange(m) / SR / 0.35))
 
 
 def reverse_swell(end, dur=1.3, gain=0.5):
@@ -110,7 +109,7 @@ def reverse_swell(end, dur=1.3, gain=0.5):
     tail = butter(noise(n), "highpass", 1200) * env(n, 0.001, 0.4)
     tail = tail[::-1]
     sw = svf_sweep(noise(n), 400, 9000, q=0.9, curve=2) * np.linspace(0, 1, n) ** 3
-    place(sfx, pan(tail * 0.7 + sw * 0.5, 0), end - dur, gain)
+    place(sfx, pan(tail * 0.7 + sw * 0.5, 0), end - dur, gain * 0.45)
 
 
 def tick(at, f=2200, gain=0.25, p=0.0, d=0.018):
@@ -126,7 +125,7 @@ def key(at, p=0.0, gain=0.3):
     click = butter(noise(n), "highpass", 4000) * env(n, 0.0002, 0.003) * 0.9
     thock = butter(noise(n), "bandpass", [700 * v, 2200 * v]) * env(n, 0.0005, 0.018)
     body = np.sin(2 * np.pi * 180 * v * np.arange(n) / SR) * env(n, 0.001, 0.012) * 0.6
-    place(sfx, pan(click + thock + body, p + rng.uniform(-0.08, 0.08)), at, gain * v)
+    place(sfx, pan(click * 0.5 + thock + body, p + rng.uniform(-0.08, 0.08)), at, gain * v * 0.7)
     place(sfx, pan(click * 0.35 + thock * 0.25, p), at + rng.uniform(0.06, 0.09), gain * 0.6)
 
 
@@ -152,7 +151,7 @@ def zap(at, dur=0.4, f0=400, f1=2400, gain=0.16, p0=0.0, p1=0.0):
     ph = 2 * np.pi * np.cumsum(fr) / SR
     s = np.sin(ph + 2.5 * np.sin(ph * 3.01)) * np.sin(np.pi * x) ** 0.6
     s += svf_sweep(noise(n), f0 * 2, f1 * 2, q=4) * 0.35 * np.sin(np.pi * x)
-    place(sfx, pan(s, np.linspace(p0, p1, n)), at, gain)
+    place(sfx, pan(s, np.linspace(p0, p1, n)), at, gain * 0.6)
 
 
 def swipe(at, dur=0.5, gain=0.3, p0=-0.5, p1=0.5):
@@ -162,7 +161,7 @@ def swipe(at, dur=0.5, gain=0.3, p0=-0.5, p1=0.5):
     grain = 1 + 0.5 * butter(noise(n), "lowpass", 40) * 6
     s = svf_sweep(noise(n), 1800, 5200, q=1.8) * grain
     e = np.minimum(1, x / 0.08) * np.minimum(1, (1 - x) / 0.25)
-    place(sfx, pan(s * e, np.linspace(p0, p1, n)), at, gain)
+    place(sfx, pan(s * e, np.linspace(p0, p1, n)), at, gain * 0.6)
 
 
 def data_stream(a, b, rate=40, gain=0.08, p=0.0):
@@ -226,8 +225,8 @@ def kick(at, gain=0.9):
     x = np.arange(n) / SR
     f = 46 + 120 * np.exp(-x * 30)
     s = np.sin(2 * np.pi * np.cumsum(f) / SR) * env(n, 0.001, 0.15)
-    s += butter(noise(n), "highpass", 2000) * env(n, 0.0002, 0.003) * 0.3
-    place(music, s, at, gain)
+    s = butter(s, "lowpass", 180)
+    place(music, s, at, gain * 0.45)
 
 
 def hat(at, gain=0.1, d=0.03, p=0.2):
@@ -254,7 +253,7 @@ def bass(at, midi, length, gain=0.35):
     x = np.arange(n) / SR
     f = mtof(midi)
     s = np.sin(2 * np.pi * f * x) + 0.25 * np.sin(2 * np.pi * f * 2 * x) + 0.1 * saw(f, n, 4)
-    place(music, s * env(n, 0.004, length * 0.6), at, gain)
+    place(music, butter(s, "lowpass", 400) * env(n, 0.015, length * 0.6), at, gain * 0.7)
 
 
 # drone through the intro, with a heartbeat on each headline slam
@@ -290,18 +289,17 @@ while beat < 33.4 - 1e-6:
     bass(beat, r - 12, BEAT * 0.45, 0.32)
     bass(beat + BEAT / 2, r, BEAT * 0.4, 0.22)
     if beat >= 16.8:
-        hat(beat + BEAT / 2, 0.12, 0.035, 0.25)
-        hat(beat + BEAT / 4, 0.045, 0.012, -0.25)
-        hat(beat + 3 * BEAT / 4, 0.045, 0.012, -0.25)
+        hat(beat + BEAT / 2, 0.045, 0.025, 0.25)
+        pass
     if beat >= 23.2 and b % 2 == 1:
-        clap(beat, 0.32)
+        pass
     # 16th arp, filter opens over the product scenes
-    bright = 2 + 10 * min(1, (beat - 10.8) / 18)
+    bright = 2 + 4 * min(1, (beat - 10.8) / 18)
     ch = CH[chord_at(beat)]
     for s in range(4):
         idx = (step + s) % 6
         m = (ch + tuple(c + 12 for c in ch))[idx] + 12
-        pluck(beat + s * BEAT / 4, m, 0.055, bright, p=(-0.5, 0.5)[s % 2], d=0.12)
+        pluck(beat + s * BEAT / 4, m, 0.04, bright, p=(-0.5, 0.5)[s % 2], d=0.12)
     step += 4
     beat += BEAT
 
@@ -310,7 +308,7 @@ pump = np.ones(N)
 for kb in np.arange(10.8, 33.4, BEAT):
     i = int(kb * SR)
     m = min(N - i, int(BEAT * SR))
-    pump[i:i + m] = 1 - 0.45 * np.exp(-np.arange(m) / SR / 0.11)
+    pump[i:i + m] = 1 - 0.15 * np.exp(-np.arange(m) / SR / 0.15)
 music *= pump[:, None]
 
 # stats: sustained bass under the slams, end card resolves on A
@@ -419,12 +417,12 @@ whoosh(33.3, 0.5, 3000, 300, 0, 0, 0.3)
 for i in range(4):
     a = 33.45 + i * 1.4
     whoosh(a + 0.02, 0.3, 4000, 400, 0, 0, 0.35, peak=0.9)
-    hit(a, 0.9, sub=45 + i * 4, length=1.3, bright=3000, duck_amt=0.6)
+    hit(a, 0.55, sub=45 + i * 4, length=1.3, bright=3000, duck_amt=0.6)
     swipe(a + 0.15, 0.5, 0.12, -0.3, 0.3)
 
 # S8: end card
-reverse_swell(39.0, 1.0, 0.45)
-hit(39.0, 1.1, sub=38, length=3.5, bright=3500, duck_amt=0.75)
+reverse_swell(39.0, 1.0, 0.3)
+hit(39.0, 0.6, sub=38, length=3.5, bright=3500, duck_amt=0.75)
 pop(39.08, 600, 0.2)
 whoosh(39.55, 0.6, 400, 3000, 0, 0, 0.25)
 swipe(40.1, 0.45, 0.4, -0.1, 0.6)
@@ -446,14 +444,14 @@ def reverb(bus, send):
     return bus + wet * send
 
 
-music = reverb(music, 0.35) * duck[:, None]
-sfx = reverb(sfx, 0.25)
+music = reverb(music, 0.5) * duck[:, None]
+sfx = reverb(sfx, 0.4)
 # keep the groove under the UI sounds in the product scenes
 music *= np.interp(T, [0, 10.6, 11.0, 33.2, 33.5, DUR], [1, 1, 0.36, 0.36, 0.75, 0.75])[:, None]
 sfx *= np.interp(T, [0, 10.6, 11.0, 33.2, 33.5, DUR], [1, 1, 1.5, 1.5, 1, 1])[:, None]
 music = butter(music.T, "highpass", 30).T
 out = music * 0.9 + sfx * 1.0
-out = np.tanh(out * 1.6) / 1.6  # soft clip glue
+out = np.tanh(out * 0.8) / 0.8  # light glue
 out *= np.interp(T, [0, 0.03, DUR - 1.3, DUR], [0, 1, 1, 0])[:, None]
 out /= np.max(np.abs(out)) * 1.06
 pcm = (out * 32767).astype(np.int16)

@@ -30,7 +30,7 @@ const stillsArg = args.includes("--stills") ? args[args.indexOf("--stills") + 1]
   const audio = path.join(__dirname, "soundtrack.wav");
   const ff = spawn("ffmpeg", [
     "-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "png", "-i", "-",
-    ...(fs.existsSync(audio) ? ["-i", audio, "-af", "loudnorm=I=-14:TP=-1:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-shortest"] : []),
+    ...(fs.existsSync(audio) ? ["-i", audio, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-shortest"] : []),
     "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
     path.join(__dirname, "promo.mp4"),
   ], { stdio: ["pipe", "inherit", "inherit"] });
