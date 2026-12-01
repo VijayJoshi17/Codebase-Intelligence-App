@@ -95,6 +95,9 @@ class Settings:
 
     # --- Ingestion / chunking ---
     max_file_bytes: int = field(default_factory=lambda: _int("MAX_FILE_BYTES", 200_000))
+    # Git history kept per repository (commit messages and who last changed each line), so answers
+    # can say why code is the way it is. The clone fetches this many commits; 0 turns it off.
+    git_history_commits: int = field(default_factory=lambda: _int("GIT_HISTORY_COMMITS", 300))
     max_chunk_chars: int = field(default_factory=lambda: _int("MAX_CHUNK_CHARS", 1500))
 
     # --- Retrieval ---

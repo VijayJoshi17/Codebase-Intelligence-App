@@ -56,6 +56,7 @@ class Retrieval:
     relations: list[str] = field(default_factory=list)  # "a calls b" lines between retrieved symbols
     repo_map: str | None = None  # outline of the most central files, for broad questions
     expansion: str | None = None  # code terms searched along with the question (EXPAND_QUERIES)
+    history: list[str] = field(default_factory=list)  # git history of the retrieved code, for why/when questions
 
 
 def is_broad_question(question: str) -> bool:

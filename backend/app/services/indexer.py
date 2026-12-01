@@ -11,6 +11,7 @@ repo record for progress.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 from collections import Counter
@@ -23,6 +24,7 @@ from app.services.chunking import chunk_files
 from app.services.cloning import ClonedRepo, cloned_repo
 from app.services.community_summaries import community_fingerprint, reuse_summaries, summarize_communities
 from app.services.graph import GraphStore, build_graph
+from app.services.history import HistoryStore, collect_history
 from app.services.knowledge_graph import KnowledgeGraphStore, build_knowledge_graph
 from app.services.llm import Embedder, Generator
 from app.services.registry import RepoRecord, RepoRegistry, now_iso
@@ -44,6 +46,7 @@ class Indexer:
         generator: Generator | None = None,
         knowledge: KnowledgeGraphStore | None = None,
         clone: Callable = cloned_repo,
+        histories: HistoryStore | None = None,
         on_indexed: Callable[[str], None] | None = None,
         max_workers: int = 2,
     ):
@@ -54,7 +57,10 @@ class Indexer:
         self.embedder = embedder
         self.generator = generator
         self.knowledge = knowledge
-        self.clone = clone
+        # The real clone fetches enough commits for the history window; test clones are left as given.
+        depth = max(1, settings.git_history_commits)
+        self.clone = functools.partial(cloned_repo, depth=depth) if clone is cloned_repo else clone
+        self.histories = histories
         self.on_indexed = on_indexed or (lambda _repo_id: None)
         self.executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="indexer")
 
@@ -93,6 +99,8 @@ class Indexer:
         self.graphs.delete(repo_id)
         if self.knowledge:
             self.knowledge.delete(repo_id)
+        if self.histories:
+            self.histories.delete(repo_id)
         self.registry.delete(repo_id)
         self.on_indexed(repo_id)
 
@@ -126,6 +134,15 @@ class Indexer:
 
         graph = build_graph(files)
         kg = build_knowledge_graph(files, chunks, graph)
+        history = None
+        if self.histories and self.settings.git_history_commits > 0:
+            # Best-effort while the checkout exists; it's saved with the rest of the index below.
+            try:
+                history = collect_history(
+                    checkout.path, sorted({s.path for s in kg.symbols.values()}), self.settings.git_history_commits
+                )
+            except Exception as exc:  # noqa: BLE001 - history is optional
+                log.warning("Collecting git history for %s failed: %s", full_name, exc)
         file_hashes = {f.path: hashlib.sha256(f.content.encode("utf-8", errors="replace")).hexdigest() for f in files}
         for community in kg.communities:
             community.fingerprint = community_fingerprint(community.files, file_hashes)
@@ -165,6 +182,8 @@ class Indexer:
             self.registry.update(repo_id, persist=False, progress_done=start + len(batch))
         self.store.replace(repo_id, chunks, vectors)
         self.graphs.save(repo_id, graph)
+        if self.histories:
+            self.histories.save(repo_id, history)
 
         # GraphRAG: summarise the largest communities with the LLM and embed every summary.
         # Modules whose files didn't change keep their previous summary (no LLM call).

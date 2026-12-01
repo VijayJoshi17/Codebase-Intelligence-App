@@ -16,6 +16,7 @@ Rules:
 - When you refer to code, cite it as `path/to/file.ext:START-END` using the line ranges shown in the context headers.
 - Prefer short, technical answers. Use Markdown, and fenced code blocks with a language tag when quoting code.
 - If the context does not contain enough information to answer, say so plainly and suggest what to look for instead.
+- When git history is given, use the commit messages to explain why code is the way it is, and cite commits by their short hash.
 - Earlier messages in the conversation may refer to code that is not in the current context; you may use them for continuity."""
 
 MAX_HISTORY_CHARS = 2000
@@ -47,6 +48,12 @@ def build_prompt(question: str, retrieval: Retrieval, graph: Graph, standalone: 
 
     if retrieval.relations:
         sections.append("## Code graph: calls between the symbols above\n" + "\n".join(retrieval.relations))
+
+    if retrieval.history:
+        sections.append(
+            "## Git history of the code above (the commits that wrote its current lines)\n"
+            + "\n\n".join(retrieval.history)
+        )
 
     imports = graph_summary(graph, [item.chunk.path for item in retrieval.chunks])
     if imports:

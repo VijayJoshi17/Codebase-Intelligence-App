@@ -1,8 +1,9 @@
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, GitCommitHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import type { Citation } from "../lib/highlight";
-import type { Chunk, Repo, Source } from "../lib/types";
+import { commitDate, formatNumber } from "../lib/format";
+import type { Chunk, LineHistory, Repo, Source } from "../lib/types";
 import { CodeBlock } from "./CodeBlock";
 
 interface Props {
@@ -16,6 +17,70 @@ interface Props {
 function resolvePath(path: string, sources: Source[]): string {
   const known = [...new Set(sources.map((s) => s.path))];
   return known.find((p) => p === path) ?? known.find((p) => p.endsWith("/" + path)) ?? path;
+}
+
+const HISTORY_SHOWN = 8;
+
+/** The commits that wrote the shown lines, with their messages: why the code is the way it is. */
+function History({ repo, path, start, end }: { repo: Repo; path: string; start: number; end: number }) {
+  const [history, setHistory] = useState<LineHistory | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setHistory(null);
+    setAll(false);
+    api
+      .history(repo.id, path, start, end)
+      .then((h) => !cancelled && setHistory(h))
+      .catch(() => !cancelled && setHistory(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [repo.id, path, start, end]);
+
+  if (!history?.available) return null;
+  const every = history.lines.length ? history.lines : history.recent.slice(0, 4);
+  const commits = all ? every : every.slice(0, HISTORY_SHOWN);
+  if (!commits.length && !history.older_lines) return null;
+  const total = history.lines.reduce((n, c) => n + (c.lines ?? 0), 0) + history.older_lines;
+
+  return (
+    <section className="peek-history" aria-label="History of these lines">
+      <h3>
+        <GitCommitHorizontal size={14} />
+        {history.lines.length ? "Who wrote these lines" : "Recent commits to this file"}
+      </h3>
+      <ul>
+        {commits.map((c) => (
+          <li key={c.sha}>
+            <details>
+              <summary>
+                <a className="mono peek-sha" href={c.url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>
+                  {c.sha.slice(0, 7)}
+                </a>
+                <span className="peek-subject">{c.subject}</span>
+                <span className="peek-commit-meta">
+                  {c.author} · {commitDate(c.date)}
+                  {c.lines !== undefined && total > 0 && ` · ${formatNumber(c.lines)} of ${formatNumber(total)} lines`}
+                </span>
+              </summary>
+              {c.body && <p className="peek-body-text">{c.body}</p>}
+            </details>
+          </li>
+        ))}
+      </ul>
+      {every.length > commits.length && (
+        <button className="button secondary small" onClick={() => setAll(true)}>
+          Show all {every.length} commits
+        </button>
+      )}
+      {history.older_lines > 0 && (
+        <p className="muted small">
+          {formatNumber(history.older_lines)} {history.older_lines === 1 ? "line is" : "lines are"} older than the last {formatNumber(history.window)} commits.
+        </p>
+      )}
+    </section>
+  );
 }
 
 /** Side panel that shows the cited lines inside their surrounding code. */
@@ -86,6 +151,7 @@ export function SourcePeek({ repo, citation, sources, onClose }: Props) {
             <CodeBlock code={chunk.text} language={chunk.language} startLine={chunk.start_line} highlight={citation} />
           </div>
         ))}
+        {chunks && chunks.length > 0 && <History repo={repo} path={path} start={citation.start} end={citation.end} />}
       </div>
     </aside>
   );

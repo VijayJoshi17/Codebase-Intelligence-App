@@ -30,6 +30,7 @@ from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotR
 from app.services.container import Services
 from app.services.conversation import plan_search
 from app.services.generation import stream_answer
+from app.services.history import render_range, wants_history
 from app.services.impact import EXPLAIN_SYSTEM, explain_prompt, impact_for_repo
 from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
@@ -195,6 +196,24 @@ def _sources_event(record: RepoRecord, retrieval: Retrieval) -> str:
     return json.dumps(event) + "\n"
 
 
+def _history_context(services: Services, repo_id: str, retrieval: Retrieval, max_items: int = 4) -> list[str]:
+    """Who wrote the retrieved code and why, for questions about history (fast mode)."""
+    history = services.histories.load(repo_id) if services.histories else None
+    if not history:
+        return []
+    out, seen = [], set()
+    for item in retrieval.chunks:
+        chunk = item.chunk
+        key = (chunk.path, chunk.start_line)
+        if key in seen or chunk.kind == "section":  # markdown docs have no code history worth quoting
+            continue
+        seen.add(key)
+        out.append(render_range(history, chunk.path, chunk.start_line, chunk.end_line, chunk.symbol))
+        if len(out) >= max_items:
+            break
+    return out
+
+
 @router.post("/repos/{repo_id}/chat")
 def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_services)) -> StreamingResponse:
     """Streams NDJSON events, then ``done`` (or ``error``).
@@ -238,6 +257,8 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
         # the original keeps their exact terms. Together they retrieve better than either alone.
         query = standalone if standalone == body.question else f"{standalone}\n{body.question}"
         retrieval = services.retriever.retrieve(repo_id, query, expansion=resolved["terms"])
+        if wants_history(f"{body.question}\n{standalone}"):
+            retrieval.history = _history_context(services, repo_id, retrieval)
         yield _sources_event(record, retrieval)
         for token in stream_answer(
             services.generator,
@@ -263,6 +284,7 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
             graph,
             standalone=resolved["question"],
             expansion=resolved["terms"],
+            git_history=services.histories.load(repo_id) if services.histories else None,
         ):
             if event["type"] == "sources":
                 yield _sources_event(record, event["retrieval"])
@@ -377,3 +399,45 @@ def tour_guide(repo_id: str, body: GuideRequest, services: Services = Depends(ge
         yield json.dumps({"type": "done"}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
+# Git history
+# ---------------------------------------------------------------------------
+
+
+@router.get("/repos/{repo_id}/history")
+def history(
+    repo_id: str,
+    path: str = Query(..., min_length=1),
+    start: int = Query(1, ge=1),
+    end: int = Query(1_000_000, ge=1),
+    services: Services = Depends(get_services),
+) -> dict:
+    """The commits that wrote lines ``start``-``end`` of ``path`` (most lines first), and the most
+    recent commits to the file. ``available`` is false when no history was recorded."""
+    record = _require_repo(services, repo_id)
+    data = services.histories.load(repo_id) if services.histories else None
+    if not data:
+        return {"available": False, "lines": [], "recent": [], "older_lines": 0, "window": 0}
+
+    def commit_out(c, lines: int | None = None) -> dict:
+        return {
+            "sha": c.sha,
+            "author": c.author,
+            "date": c.date,
+            "subject": c.subject,
+            "body": c.body,
+            "url": f"{record.url}/commit/{c.sha}",
+            **({"lines": lines} if lines is not None else {}),
+        }
+
+    rows = data.lines_by_commit(path, start, min(end, 1_000_000))
+    return {
+        "available": True,
+        "window": data.window,
+        "complete": data.complete,
+        "lines": [commit_out(c, n) for c, n in rows if c],
+        "older_lines": sum(n for c, n in rows if c is None),
+        "recent": [commit_out(c) for c in data.file_commits(path, 8)],
+    }

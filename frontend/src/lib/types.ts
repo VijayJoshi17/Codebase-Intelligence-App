@@ -226,3 +226,23 @@ export interface Tour {
 }
 
 export type GuideEvent = { type: "token"; text: string } | { type: "error"; message: string } | { type: "done" };
+
+// ---------- Git history ----------
+export interface HistoryCommit {
+  sha: string;
+  author: string;
+  date: string;
+  subject: string;
+  body: string;
+  url: string;
+  lines?: number;
+}
+
+export interface LineHistory {
+  available: boolean;
+  window: number;
+  complete?: boolean;
+  lines: HistoryCommit[];
+  older_lines: number;
+  recent: HistoryCommit[];
+}
