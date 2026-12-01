@@ -19,6 +19,7 @@ from app.api.schemas import (
     GraphNode,
     GraphOut,
     HealthOut,
+    ImpactRequest,
     IndexRequest,
     ModuleOut,
     RepoOut,
@@ -28,6 +29,7 @@ from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotR
 from app.services.container import Services
 from app.services.conversation import plan_search
 from app.services.generation import stream_answer
+from app.services.impact import EXPLAIN_SYSTEM, explain_prompt, impact_for_repo
 from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
 from app.services.retrieval import Retrieval
@@ -274,6 +276,48 @@ def chat(repo_id: str, body: ChatRequest, services: Services = Depends(get_servi
             log.exception("Answer generation failed")
             yield json.dumps({"type": "error", "message": f"Answer generation failed: {exc}"[:500]}) + "\n"
             return
+        yield json.dumps({"type": "done"}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/repos/{repo_id}/impact")
+def impact(repo_id: str, body: ImpactRequest, services: Services = Depends(get_services)) -> StreamingResponse:
+    """What a change affects. Streams NDJSON: one ``impact`` event with the report, then (with
+    ``explain``) the model's review as ``token`` events, then ``done`` (or ``error``).
+
+    The report itself is graph work on the index and needs no model: the changed functions, the
+    code that calls them (up to ``max_depth`` levels), files that import a changed file, the tests
+    and modules involved, and a risk grade with its reasons.
+    """
+    record = _require_repo(services, repo_id)
+    kg = services.knowledge.load(repo_id)
+    graph = services.graphs.load(repo_id)
+    report, diff = impact_for_repo(
+        record.full_name,
+        record.commit,
+        kg,
+        graph,
+        diff=body.diff,
+        pr_url=body.pr_url,
+        token=services.settings.github_token,
+        max_depth=body.max_depth,
+    )
+
+    def events() -> Iterator[str]:
+        yield json.dumps({"type": "impact", "report": report.to_dict()}) + "\n"
+        if body.explain:
+            try:
+                prompt = explain_prompt(services.store, repo_id, record.full_name, report, diff)
+                for token in services.generator.stream(EXPLAIN_SYSTEM, [], prompt):
+                    yield json.dumps({"type": "token", "text": token}) + "\n"
+            except AppError as exc:
+                yield json.dumps({"type": "error", "message": exc.message}) + "\n"
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Impact explanation failed")
+                yield json.dumps({"type": "error", "message": f"Explanation failed: {exc}"[:500]}) + "\n"
+                return
         yield json.dumps({"type": "done"}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})

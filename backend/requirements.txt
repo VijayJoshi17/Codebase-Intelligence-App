@@ -7,3 +7,4 @@ httpx==0.28.1
 networkx==3.7
 python-dotenv==1.2.4
 tree-sitter-language-pack==1.27.4
+mcp==2.3.0

@@ -1,4 +1,4 @@
-.PHONY: install models backend frontend test lint build docker eval eval-retrieval
+.PHONY: install models backend frontend mcp test lint build docker eval eval-retrieval
 
 install:          ## Install backend (into .venv) and frontend dependencies
 	python3 -m venv .venv
@@ -14,6 +14,9 @@ backend:          ## Run the API on :8000 with auto-reload
 
 frontend:         ## Run the React dev server on :5173 (proxies /api to :8000)
 	cd frontend && npm run dev
+
+mcp:              ## Run the MCP server over stdio (normally your MCP client starts it; see README)
+	.venv/bin/python backend/run_mcp.py
 
 test:             ## Run all tests
 	cd backend && ../.venv/bin/pytest -q
