@@ -2,7 +2,15 @@
 
 A 44-second, 1920×1080 promo for Codebase Intelligence: [`promo.mp4`](promo.mp4).
 
-The video is a web page (`promo.html`) animated by a single `render(t)` function, so any frame can be reproduced exactly. `render.js` steps through it at 30 fps with Playwright and pipes the frames into ffmpeg. The audio is synthesised in code (`soundtrack.py`, numpy and scipy), with a sound for every motion on screen and a 120 BPM music bed, so it always lines up with the frames.
+The video is a web page (`promo.html`) animated by a single `render(t)` function, so any frame can be reproduced exactly. `render.js` steps through it at 30 fps with Playwright and pipes the frames into ffmpeg. The audio is synthesised in code (`soundtrack.py`, numpy and scipy): a soft 120 BPM bed and a sound for every motion, timed to the same clock.
+
+The motion follows the rules in HeyGen's [HyperFrames](https://github.com/heygen-com/hyperframes) motion doctrine:
+
+- Scenes never crossfade. Ordinary cuts travel left and happen mid-motion, with matched power4 easing on both sides; zoom-throughs push deeper into the same idea, and an inverse zoom lands the end card.
+- The camera always travels with intent (push in on what's being typed, follow the question up, ride down the agent trace), so no half-second of the film is still.
+- An oversized cursor causes the beats: it drags the highlighter, types, and clicks Index, Send and a citation.
+- Objects turn into the next thing: the highlighted line becomes the logo, and a citation chip grows into the code panel.
+- Text arrives as word cascades, and headline swaps zoom through the camera.
 
 | Time | Scene |
 | --- | --- |
