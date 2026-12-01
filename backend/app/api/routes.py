@@ -18,6 +18,7 @@ from app.api.schemas import (
     GraphEdge,
     GraphNode,
     GraphOut,
+    GuideRequest,
     HealthOut,
     ImpactRequest,
     IndexRequest,
@@ -34,6 +35,7 @@ from app.services.llm import ChatTurn
 from app.services.registry import RepoRecord
 from app.services.retrieval import Retrieval
 from app.services.scanner import detect_language
+from app.services.tour import GUIDE_SYSTEM, GuideCache, build_tour, guide_prompt
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -97,6 +99,7 @@ def get_repo(repo_id: str, services: Services = Depends(get_services)) -> RepoOu
 def delete_repo(repo_id: str, services: Services = Depends(get_services)) -> None:
     _require_repo(services, repo_id, ready=False)
     services.indexer.delete(repo_id)
+    GuideCache(services.settings.graph_dir).delete(repo_id)
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +321,59 @@ def impact(repo_id: str, body: ImpactRequest, services: Services = Depends(get_s
                 log.exception("Impact explanation failed")
                 yield json.dumps({"type": "error", "message": f"Explanation failed: {exc}"[:500]}) + "\n"
                 return
+        yield json.dumps({"type": "done"}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
+# Guided tour
+# ---------------------------------------------------------------------------
+
+
+@router.get("/repos/{repo_id}/tour")
+def tour(repo_id: str, services: Services = Depends(get_services)) -> dict:
+    """An onboarding view: the files to read first, the modules and how they depend on each other,
+    and the written guide if one was generated for the indexed commit."""
+    record = _require_repo(services, repo_id)
+    data = build_tour(services.knowledge.load(repo_id), services.graphs.load(repo_id)).to_dict()
+    data["guide"] = GuideCache(services.settings.graph_dir).get(repo_id, record.commit)
+    return data
+
+
+@router.post("/repos/{repo_id}/tour/guide")
+def tour_guide(repo_id: str, body: GuideRequest, services: Services = Depends(get_services)) -> StreamingResponse:
+    """Streams the written onboarding guide as NDJSON ``token`` events, then ``done`` (or ``error``).
+
+    It's generated once per indexed commit and saved; ``refresh`` writes a new one.
+    """
+    record = _require_repo(services, repo_id)
+    cache = GuideCache(services.settings.graph_dir)
+    cached = None if body.refresh else cache.get(repo_id, record.commit)
+
+    def events() -> Iterator[str]:
+        if cached:
+            yield json.dumps({"type": "token", "text": cached}) + "\n"
+            yield json.dumps({"type": "done"}) + "\n"
+            return
+        parts: list[str] = []
+        try:
+            kg = services.knowledge.load(repo_id)
+            graph = services.graphs.load(repo_id)
+            prompt = guide_prompt(services.store, repo_id, record.full_name, build_tour(kg, graph), kg, graph)
+            for token in services.generator.stream(GUIDE_SYSTEM, [], prompt):
+                parts.append(token)
+                yield json.dumps({"type": "token", "text": token}) + "\n"
+        except AppError as exc:
+            yield json.dumps({"type": "error", "message": exc.message}) + "\n"
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Writing the guide failed")
+            yield json.dumps({"type": "error", "message": f"Writing the guide failed: {exc}"[:500]}) + "\n"
+            return
+        text = "".join(parts).strip()
+        if text:  # only a complete guide is kept; a stopped stream never reaches here
+            cache.put(repo_id, record.commit, text)
         yield json.dumps({"type": "done"}) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})

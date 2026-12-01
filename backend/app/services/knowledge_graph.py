@@ -434,10 +434,15 @@ def _detect_communities(kg: KnowledgeGraph, paths: list[str], file_graph: Graph)
 
 
 def fallback_title(files: list[str], central_paths: list[str] | None = None) -> str:
-    """A readable name without the LLM: the folder plus its most central files."""
-    folder = Counter(folder_of(p) for p in files).most_common(1)[0][0]
+    """A readable name without the LLM: the folder plus its most central files.
+
+    Source files name the module over the tests, docs and examples that cluster with them.
+    """
+    source = [p for p in files if not is_secondary_path(p)] or files
+    folder = Counter(folder_of(p) for p in source).most_common(1)[0][0]
+    central = [p for p in (central_paths or []) if p in source] or list(central_paths or [])
     stems = []
-    for path in [*(central_paths or []), *files]:
+    for path in [*central, *source]:
         stem = posixpath.splitext(posixpath.basename(path))[0]
         if stem not in stems and stem not in {"__init__", "index", "mod"}:
             stems.append(stem)

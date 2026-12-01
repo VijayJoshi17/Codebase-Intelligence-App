@@ -182,3 +182,47 @@ export interface ImpactRequest {
   max_depth?: number;
   explain?: boolean;
 }
+
+// ---------- Guided tour ----------
+export interface TourSymbol {
+  qualname: string;
+  kind: string;
+  path: string;
+  start: number;
+  end: number;
+  signature: string;
+}
+
+export interface TourStop {
+  path: string;
+  reason: string;
+  module: number | null;
+  entry: boolean;
+  imported_by: number;
+  imports: number;
+  symbols: TourSymbol[];
+}
+
+export interface TourModule {
+  id: number;
+  title: string;
+  summary: string;
+  generated: boolean;
+  files: string[];
+  key_symbols: TourSymbol[];
+  depends_on: { id: number; weight: number }[];
+  used_by: { id: number; weight: number }[];
+  layer: number;
+  secondary: boolean;
+  tests: string[];
+  lines: number;
+}
+
+export interface Tour {
+  stops: TourStop[];
+  modules: TourModule[];
+  edges: { source: number; target: number; weight: number }[];
+  guide: string | null;
+}
+
+export type GuideEvent = { type: "token"; text: string } | { type: "error"; message: string } | { type: "done" };

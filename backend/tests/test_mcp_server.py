@@ -74,6 +74,7 @@ def test_mcp_protocol_in_process(shop):  # noqa: F811
                 "list_modules",
                 "list_files",
                 "analyze_impact",
+                "onboarding_tour",
             }
             assert tools["get_callers"].annotations.read_only_hint is True
             callers = await client.call_tool("get_callers", {"name": "round_cents", "repo": "acme/shop"})
