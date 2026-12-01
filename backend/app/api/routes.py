@@ -24,9 +24,10 @@ from app.api.schemas import (
     IndexRequest,
     ModuleOut,
     RepoOut,
+    RepoUpdate,
     SourceOut,
 )
-from app.core.errors import AppError, ConfigurationError, RepoNotFound, RepoNotReady
+from app.core.errors import AppError, ConfigurationError, InvalidSignature, RepoNotFound, RepoNotReady
 from app.services.container import Services
 from app.services.conversation import plan_search
 from app.services.generation import stream_answer
@@ -37,6 +38,7 @@ from app.services.registry import RepoRecord
 from app.services.retrieval import Retrieval
 from app.services.scanner import detect_language
 from app.services.tour import GUIDE_SYSTEM, GuideCache, build_tour, guide_prompt
+from app.services.updates import valid_signature
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -56,7 +58,8 @@ def _require_repo(services: Services, repo_id: str, ready: bool = True) -> RepoR
     record = services.registry.get(repo_id)
     if not record:
         raise RepoNotFound(f"Repository '{repo_id}' has not been indexed.")
-    if ready and record.status != "ready":
+    # A repository being re-indexed (or whose update failed) keeps answering from its last index.
+    if ready and record.status != "ready" and not record.has_index:
         raise RepoNotReady(f"Repository is not ready yet (status: {record.status}).")
     return record
 
@@ -441,3 +444,63 @@ def history(
         "older_lines": sum(n for c, n in rows if c is None),
         "recent": [commit_out(c) for c in data.file_commits(path, 8)],
     }
+
+
+# ---------------------------------------------------------------------------
+# Keeping indexes fresh
+# ---------------------------------------------------------------------------
+
+
+@router.patch("/repos/{repo_id}", response_model=RepoOut)
+def update_repo(repo_id: str, body: RepoUpdate, services: Services = Depends(get_services)) -> RepoOut:
+    """Turn automatic re-indexing on new commits on or off for one repository."""
+    _require_repo(services, repo_id, ready=False)
+    record = services.registry.update(repo_id, auto_update=body.auto_update)
+    return RepoOut.from_record(record, services.settings.embedding_id)
+
+
+@router.post("/repos/{repo_id}/check")
+def check_repo(repo_id: str, services: Services = Depends(get_services)) -> dict:
+    """Check GitHub for new commits now and re-index if there are any (even with auto-update off)."""
+    record = _require_repo(services, repo_id, ready=False)
+    if not record.has_index:
+        raise RepoNotReady("Wait for the first index to finish before checking for updates.")
+    if not services.updater:
+        raise ConfigurationError("Updates aren't available on this server.")
+    return services.updater.check(record, respect_toggle=False).to_dict()
+
+
+@router.post("/webhooks/github", status_code=status.HTTP_202_ACCEPTED)
+async def github_webhook(request: Request, services: Services = Depends(get_services)) -> dict:
+    """Re-index on GitHub push events. Point a repository webhook (content type application/json,
+    "Just the push event") here and set the same secret as GITHUB_WEBHOOK_SECRET."""
+    secret = services.settings.github_webhook_secret
+    if not secret:
+        raise RepoNotFound("Webhooks are off. Set GITHUB_WEBHOOK_SECRET to turn them on.")
+    body = await request.body()
+    if not valid_signature(secret, body, request.headers.get("X-Hub-Signature-256")):
+        raise InvalidSignature("The webhook signature doesn't match GITHUB_WEBHOOK_SECRET.")
+    event = request.headers.get("X-GitHub-Event", "")
+    if event == "ping":
+        return {"status": "ok"}
+    if event != "push":
+        return {"status": "ignored", "reason": f"{event or 'unknown'} events aren't used"}
+    try:
+        payload = json.loads(body)
+        full_name = payload["repository"]["full_name"]
+        pushed_ref = payload.get("ref", "")
+        commit = payload.get("after")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise InvalidSignature("That isn't a GitHub push event.") from exc
+    record = next((r for r in services.registry.list() if r.full_name.lower() == str(full_name).lower()), None)
+    if not record or not record.has_index:
+        return {"status": "ignored", "reason": f"{full_name} isn't indexed"}
+    branch = record.branch
+    if branch and pushed_ref != f"refs/heads/{branch}":
+        return {"status": "ignored", "reason": f"the push was to {pushed_ref}, not {branch}"}
+    if not commit or set(commit) == {"0"}:  # a deleted branch
+        return {"status": "ignored", "reason": "no new commit"}
+    result = services.updater.update_to(record, commit) if services.updater else None
+    if not result:
+        return {"status": "ignored", "reason": "updates aren't available"}
+    return {"status": "reindexing" if result.reason == "updated" else "ignored", "reason": result.reason}

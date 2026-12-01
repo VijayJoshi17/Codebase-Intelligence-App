@@ -1,5 +1,5 @@
 import { readNdjson } from "./ndjson";
-import type { ChatEvent, ChatMode, Chunk, GraphData, GuideEvent, Health, ImpactEvent, ImpactRequest, LineHistory, Repo, RepoFile, Tour } from "./types";
+import type { ChatEvent, ChatMode, Chunk, GraphData, GuideEvent, Health, ImpactEvent, ImpactRequest, LineHistory, Repo, RepoFile, Tour, UpdateCheck } from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
@@ -42,6 +42,9 @@ export const api = {
   indexRepo: (url: string, force = false) =>
     request<Repo>("/api/repos", { method: "POST", body: JSON.stringify({ url, force }) }),
   deleteRepo: (id: string) => request<void>(`/api/repos/${enc(id)}`, { method: "DELETE" }),
+  setAutoUpdate: (id: string, autoUpdate: boolean) =>
+    request<Repo>(`/api/repos/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ auto_update: autoUpdate }) }),
+  checkForUpdates: (id: string) => request<UpdateCheck>(`/api/repos/${enc(id)}/check`, { method: "POST" }),
   files: (id: string) => request<RepoFile[]>(`/api/repos/${enc(id)}/files`),
   chunks: (id: string, path: string) => request<Chunk[]>(`/api/repos/${enc(id)}/chunks?path=${enc(path)}`),
   tour: (id: string) => request<Tour>(`/api/repos/${enc(id)}/tour`),

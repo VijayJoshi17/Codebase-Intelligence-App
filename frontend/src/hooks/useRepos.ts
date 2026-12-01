@@ -3,6 +3,8 @@ import { api } from "../lib/api";
 import { BUSY_STATUSES, type Repo } from "../lib/types";
 
 const POLL_MS = 1500;
+// The server re-indexes on new commits by itself, so the list is also refreshed now and then.
+const IDLE_POLL_MS = 60_000;
 
 /** Loads the repository list and keeps polling while any repo is being indexed. */
 export function useRepos() {
@@ -40,12 +42,12 @@ export function useRepos() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!anyBusy) return;
+    const every = anyBusy ? POLL_MS : IDLE_POLL_MS;
     const tick = async () => {
-      await refresh();
-      timer.current = window.setTimeout(tick, POLL_MS);
+      if (anyBusy || document.visibilityState === "visible") await refresh();
+      timer.current = window.setTimeout(tick, every);
     };
-    timer.current = window.setTimeout(tick, POLL_MS);
+    timer.current = window.setTimeout(tick, every);
     return () => window.clearTimeout(timer.current);
   }, [anyBusy, refresh]);
 

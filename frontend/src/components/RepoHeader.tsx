@@ -1,5 +1,5 @@
-import { Compass, ExternalLink, FileText, GitPullRequest, MessageSquare, Network } from "lucide-react";
-import { formatNumber, languageLabel } from "../lib/format";
+import { Compass, ExternalLink, FileText, GitPullRequest, MessageSquare, Network, RefreshCw } from "lucide-react";
+import { formatNumber, languageLabel, relativeTime } from "../lib/format";
 import type { Repo } from "../lib/types";
 
 export type Tab = "chat" | "tour" | "impact" | "graph" | "explorer";
@@ -16,10 +16,14 @@ interface Props {
   repo: Repo;
   tab: Tab;
   onTab: (tab: Tab) => void;
+  onAutoUpdate: (on: boolean) => void;
+  onCheck: () => void;
+  checking: boolean;
+  checkNote: string | null;
 }
 
 /** Page header: repository name, quiet meta line and the view switcher. */
-export function RepoHeader({ repo, tab, onTab }: Props) {
+export function RepoHeader({ repo, tab, onTab, onAutoUpdate, onCheck, checking, checkNote }: Props) {
   const languages = Object.entries(repo.languages);
   const total = languages.reduce((sum, [, n]) => sum + n, 0) || 1;
   const main = languages[0];
@@ -43,6 +47,19 @@ export function RepoHeader({ repo, tab, onTab }: Props) {
               {languageLabel(main[0])} {Math.round((main[1] / total) * 100)}%
             </span>
           )}
+          <label className="auto-update" title="Re-index automatically when the branch gets new commits">
+            <input type="checkbox" checked={repo.auto_update} onChange={(e) => onAutoUpdate(e.target.checked)} />
+            auto-update
+          </label>
+          {checkNote ? (
+            <span className="check-note">{checkNote}</span>
+          ) : (
+            repo.last_checked_at && (
+              <span title={repo.last_checked_at}>
+                {relativeTime(repo.last_checked_at) === "now" ? "checked just now" : `checked ${relativeTime(repo.last_checked_at)} ago`}
+              </span>
+            )
+          )}
         </p>
       </div>
       <div className="page-actions">
@@ -54,7 +71,16 @@ export function RepoHeader({ repo, tab, onTab }: Props) {
             </button>
           ))}
         </div>
-        <a className="icon-button" href={repo.url} target="_blank" rel="noreferrer noopener" title="Open on GitHub" aria-label="Open on GitHub">
+        <button
+          className="icon-button"
+          onClick={onCheck}
+          disabled={checking || repo.updating}
+          title="Check GitHub for new commits now"
+          aria-label="Check for new commits"
+        >
+          <RefreshCw size={16} className={checking || repo.updating ? "spin" : ""} />
+        </button>
+                <a className="icon-button" href={repo.url} target="_blank" rel="noreferrer noopener" title="Open on GitHub" aria-label="Open on GitHub">
           <ExternalLink size={16} />
         </a>
       </div>

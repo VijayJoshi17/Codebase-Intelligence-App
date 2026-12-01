@@ -27,6 +27,18 @@ export interface Repo {
   created_at: string;
   updated_at: string;
   indexed_at: string | null;
+  /** Re-index automatically when the branch gets new commits. */
+  auto_update: boolean;
+  last_checked_at: string | null;
+  /** Being re-indexed while the current index keeps answering. */
+  updating: boolean;
+}
+
+export interface UpdateCheck {
+  repo_id: string;
+  remote_commit: string | null;
+  updating: boolean;
+  reason: "updated" | "up-to-date" | "busy" | "unreachable" | "off";
 }
 
 export interface Health {
