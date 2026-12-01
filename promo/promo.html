@@ -1,0 +1,780 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Codebase Intelligence Promo</title>
+<!--
+  Motion rules (after HyperFrames' motion doctrine):
+  - one current: ordinary seams travel LEFT, cut mid-motion, power4 in/out matched
+  - Z forward (zoom-through) = deeper into the same thought; inverse zoom = arrival
+  - no crossfades, no idle wobble: the camera always travels with intent
+  - an oversized cursor causes the beats; objects morph into the next thing
+-->
+<style>
+@font-face { font-family: "Geist"; src: url("node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+:root {
+  --bg-deep:#0b0b0c; --bg:#141415; --card:#19191b; --raised:#232325;
+  --hair:rgba(237,237,237,.08); --hair2:rgba(237,237,237,.14);
+  --text:#ededed; --text2:#a1a1a6; --text3:#85858b;
+  --accent:#e5a43b; --on-accent:#1a1206; --cited:rgba(229,164,59,.14); --pos:#4cc38a;
+  --kw:#c2a6dc; --str:#9fc59f; --num:#d7a77a; --com:#707077; --fn:#8fb4e3; --ty:#d6c08a;
+  --brand:#6d5efc;
+  --sans:"Geist", system-ui, sans-serif; --mono:"Geist Mono", ui-monospace, monospace;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { width:1920px; height:1080px; overflow:hidden; background:var(--bg-deep); color:var(--text); font-family:var(--sans); -webkit-font-smoothing:antialiased; }
+#stage { position:absolute; inset:0; overflow:hidden; background:var(--bg-deep); }
+#bgglow { position:absolute; inset:-300px; background:
+  radial-gradient(600px 420px at 30% 40%, rgba(229,164,59,.07), transparent 70%),
+  radial-gradient(700px 500px at 72% 62%, rgba(109,94,252,.08), transparent 70%); }
+.scene { position:absolute; inset:0; visibility:hidden; will-change:transform,opacity,filter; }
+.cam { position:absolute; inset:0; transform-origin:50% 50%; will-change:transform; }
+.center { position:absolute; left:0; right:0; text-align:center; }
+.w { display:inline-block; will-change:transform,opacity; }
+.hl { position:relative; display:inline-block; }
+.hl > .mark { position:absolute; left:-0.06em; right:-0.06em; top:10%; bottom:4%; background:var(--accent); transform-origin:left center; transform:scaleX(0); border-radius:6px; z-index:0; }
+.hl > .txt { position:relative; z-index:1; }
+.hl > .ink { position:absolute; left:0; top:0; z-index:2; color:#1a1206; white-space:nowrap; clip-path:inset(0 100% 0 0); }
+#heroInk { position:absolute; left:0; top:0; color:#1a1206; clip-path:inset(0 100% 0 0); white-space:pre; }
+#heroInk span { color:#1a1206 !important; }
+.glass { background:linear-gradient(180deg, rgba(36,36,40,.8), rgba(22,22,24,.8)); border:1px solid rgba(255,255,255,.10); box-shadow:0 30px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06); backdrop-filter:blur(18px); }
+
+#grain { position:absolute; inset:-50px; pointer-events:none; opacity:.06; mix-blend-mode:overlay; z-index:60;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>"); }
+#vignette { position:absolute; inset:0; pointer-events:none; z-index:59; background:radial-gradient(ellipse 75% 75% at 50% 50%, transparent 55%, rgba(0,0,0,.5) 100%); }
+#cursor { position:absolute; left:0; top:0; width:120px; height:120px; z-index:55; pointer-events:none; filter:drop-shadow(0 6px 10px rgba(0,0,0,.45)); transform-origin:23% 13%; will-change:transform; visibility:hidden; }
+#morph { position:absolute; z-index:40; background:var(--accent); visibility:hidden; }
+
+/* S1 */
+#plane { position:absolute; left:50%; top:50%; width:2600px; height:2400px; margin-left:-1300px; margin-top:-1200px; display:flex; gap:48px; transform-origin:50% 50%; }
+.col { flex:1; font-family:var(--mono); font-size:19px; line-height:31px; white-space:pre; color:var(--text3); }
+.col span { display:block; }
+#s1shade { position:absolute; inset:0; background:radial-gradient(ellipse 50% 38% at 50% 50%, rgba(11,11,12,.94) 0%, rgba(11,11,12,.55) 65%, rgba(11,11,12,.15) 100%); }
+.head { position:absolute; left:0; right:0; top:50%; text-align:center; font-weight:660; letter-spacing:-0.045em; font-size:156px; line-height:1.02; transform-origin:50% 50%; visibility:hidden; }
+.head .acc { color:var(--accent); }
+
+/* S2 */
+#editor { position:absolute; left:50%; top:50%; transform:translate(-50%,-56%); font-family:var(--mono); font-size:40px; line-height:64px; white-space:pre; }
+#editor .ln { color:#3c3c41; display:inline-block; width:110px; text-align:right; margin-right:36px; }
+#editor .dim { color:#4a4a50; }
+.erow { will-change:transform,opacity; }
+#heroRow { position:relative; }
+#heroMark { position:absolute; left:146px; top:6px; bottom:6px; width:0; background:var(--accent); border-radius:6px; }
+#heroTxt { position:relative; }
+#s2cap { top:840px; font-size:58px; font-weight:620; letter-spacing:-0.03em; }
+
+/* S3 */
+#logo { position:absolute; left:885px; top:300px; width:150px; height:150px; transform-origin:50% 50%; }
+#wordmark { top:494px; font-size:126px; font-weight:660; letter-spacing:-0.045em; }
+#tagline { top:668px; font-size:48px; color:var(--text2); letter-spacing:-0.02em; font-weight:450; }
+#tagline .txt { color:var(--text); }
+
+/* S4 */
+#s4cap { top:150px; font-size:86px; font-weight:660; letter-spacing:-0.045em; }
+#s4cap .dim { color:var(--text3); }
+#urlBox { position:absolute; left:400px; top:330px; width:1120px; height:112px; border-radius:22px; display:flex; align-items:center; padding:0 18px 0 36px; gap:20px; }
+#urlBox .gh { width:40px; height:40px; opacity:.75; }
+#urlText { flex:1; font-family:var(--mono); font-size:36px; white-space:pre; }
+#urlText .ph { color:var(--text3); }
+.caret { display:inline-block; width:3px; height:40px; background:var(--accent); vertical-align:middle; margin-left:2px; }
+#idxBtn { height:78px; padding:0 42px; border-radius:14px; background:var(--accent); color:var(--on-accent); font-size:30px; font-weight:620; display:flex; align-items:center; transform-origin:50% 50%; }
+#pipe { position:absolute; left:140px; top:560px; display:flex; gap:32px; }
+.step { width:470px; height:320px; border-radius:24px; padding:36px; position:relative; overflow:hidden; flex:none; }
+.step .k { font-family:var(--mono); font-size:21px; color:var(--text3); letter-spacing:.06em; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; height:36px; }
+.step .big { font-size:84px; font-weight:660; letter-spacing:-0.045em; margin-top:40px; font-variant-numeric:tabular-nums; }
+.step .sub { font-size:25px; color:var(--text2); margin-top:12px; }
+.step .bar { position:absolute; left:0; bottom:0; height:5px; background:var(--accent); width:0; }
+.chk { width:36px; height:36px; border-radius:50%; background:var(--pos); display:inline-flex; align-items:center; justify-content:center; }
+.dot { width:13px; height:13px; border-radius:50%; background:var(--accent); display:inline-block; }
+
+/* S5 */
+#g3d { position:absolute; inset:0; perspective:1600px; }
+#gPlane { position:absolute; inset:0; transform-style:preserve-3d; transform-origin:1300px 560px; }
+#graphSvg { position:absolute; inset:0; overflow:visible; }
+#s5cap { position:absolute; left:120px; top:120px; width:700px; }
+#s5cap h2 { font-size:86px; font-weight:660; letter-spacing:-0.045em; line-height:1.02; }
+#s5cap p { font-size:31px; color:var(--text2); margin-top:28px; line-height:1.42; }
+
+/* S6 */
+#w3d { position:absolute; inset:0; perspective:1800px; }
+#win { position:absolute; left:110px; top:110px; width:1700px; height:900px; border-radius:22px; overflow:hidden; transform-origin:50% 50%; background:var(--bg); border:1px solid var(--hair2); box-shadow:0 50px 140px rgba(0,0,0,.65); }
+#side { position:absolute; left:0; top:0; bottom:0; width:300px; background:var(--bg-deep); border-right:1px solid var(--hair); padding:26px 20px; }
+.brandRow { display:flex; align-items:center; gap:12px; font-weight:600; font-size:21px; margin-bottom:34px; }
+.sideLbl { font-family:var(--mono); font-size:14px; color:var(--text3); letter-spacing:.08em; margin:0 0 12px 8px; }
+.repo { display:flex; align-items:center; justify-content:space-between; padding:12px; border-radius:10px; font-size:19px; color:var(--text2); margin-bottom:4px; }
+.repo.on { background:var(--raised); color:var(--text); }
+.repo .st { font-family:var(--mono); font-size:13px; color:var(--pos); }
+#chat { position:absolute; left:300px; top:0; bottom:0; right:0; }
+#qcard { position:absolute; left:60px; right:60px; top:36px; padding:22px 28px; border-radius:14px; background:var(--card); border:1px solid var(--hair); font-size:28px; font-weight:550; display:flex; justify-content:space-between; align-items:center; visibility:hidden; }
+.chip { font-family:var(--mono); font-size:16px; padding:6px 12px; border-radius:6px; border:1px solid rgba(229,164,59,.5); color:var(--accent); background:rgba(229,164,59,.08); }
+#trace { position:absolute; left:60px; right:60px; top:150px; }
+.tr { display:flex; align-items:center; gap:16px; font-family:var(--mono); font-size:21px; height:46px; color:var(--text2); white-space:nowrap; opacity:0; }
+.tr .ic { width:22px; height:22px; border-radius:6px; border:1.5px solid var(--text3); display:flex; align-items:center; justify-content:center; flex:none; }
+.tr .fn { color:var(--fn); }
+.tr .res { color:var(--text3); margin-left:auto; }
+#answer { position:absolute; left:60px; right:60px; top:420px; font-size:28px; line-height:1.62; }
+#answer code { font-family:var(--mono); font-size:24px; background:var(--raised); padding:2px 8px; border-radius:6px; }
+#answer .cite { font-family:var(--mono); font-size:21px; color:var(--accent); background:var(--cited); padding:3px 10px; border-radius:6px; border:1px solid rgba(229,164,59,.35); white-space:nowrap; display:inline-block; line-height:1.3; }
+#composer { position:absolute; left:60px; right:60px; bottom:34px; height:84px; border-radius:16px; background:var(--card); border:1px solid var(--hair2); display:flex; align-items:center; padding:0 18px 0 28px; font-size:27px; }
+#composer .q { flex:1; white-space:pre; }
+#sendBtn { width:52px; height:52px; border-radius:12px; background:var(--accent); display:flex; align-items:center; justify-content:center; transform-origin:50% 50%; }
+#panelMorph { position:absolute; border:1.5px solid var(--accent); visibility:hidden; z-index:5; }
+#codePanel { position:absolute; top:0; bottom:0; right:0; width:820px; background:var(--bg-deep); border-left:1px solid var(--hair2); visibility:hidden; z-index:6; }
+#codeHead { height:70px; border-bottom:1px solid var(--hair); display:flex; align-items:center; padding:0 26px; font-family:var(--mono); font-size:19px; color:var(--text2); gap:6px; }
+#codeHead b { color:var(--accent); font-weight:500; }
+#codeBody { padding:18px 0; font-family:var(--mono); font-size:19.5px; line-height:34px; }
+.cl { position:relative; white-space:pre; padding-left:96px; padding-right:20px; }
+.cl .ln { position:absolute; left:0; width:76px; text-align:right; color:#4d4d52; }
+.cl .bg { position:absolute; inset:0; background:var(--cited); transform-origin:left; transform:scaleX(0); }
+.cl .bd { position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--accent); transform:scaleY(0); }
+.cl .tx { position:relative; }
+#s6cap { position:absolute; left:110px; top:34px; font-size:38px; font-weight:560; letter-spacing:-0.02em; color:var(--text2); }
+#s6cap b { color:var(--text); font-weight:660; }
+
+/* S7 */
+#grid { position:absolute; inset:-240px; background-image:linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(90deg, var(--hair) 1px, transparent 1px); background-size:120px 120px; }
+.stat { position:absolute; left:0; right:0; top:330px; text-align:center; visibility:hidden; }
+.stat .n { font-size:236px; font-weight:700; letter-spacing:-0.06em; line-height:1; white-space:nowrap; }
+.stat .a { color:var(--accent); }
+.stat .s { font-size:42px; color:var(--text2); margin-top:40px; letter-spacing:-0.01em; }
+#statRule { position:absolute; left:50%; top:790px; height:6px; width:0; background:var(--accent); border-radius:3px; transform:translateX(-50%); }
+
+/* S8 */
+#endLogo { position:absolute; left:50%; top:230px; width:112px; height:112px; margin-left:-56px; }
+#endLine { top:410px; font-size:136px; font-weight:690; letter-spacing:-0.05em; }
+#endSub { top:640px; font-size:36px; color:var(--text2); }
+#endUrl { top:760px; font-family:var(--mono); font-size:30px; color:var(--text3); opacity:0; }
+#endUrl span { color:var(--text); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bgglow"></div>
+
+  <!-- S1: hook over a 3D code plane -->
+  <div class="scene" id="s1"><div class="cam" id="c1">
+    <div id="plane"></div>
+    <div id="s1shade"></div>
+    <div class="head" id="h1"></div>
+    <div class="head" id="h2"></div>
+    <div class="head" id="h3" style="font-size:128px"><span class="acc">Nobody</span> knows where<br>anything lives.</div>
+  </div></div>
+
+  <!-- S2: the answer line, highlighted by the cursor -->
+  <div class="scene" id="s2"><div class="cam" id="c2">
+    <div id="editor"></div>
+    <div class="center" id="s2cap">The answer is in there. <span style="color:var(--text3)">Somewhere.</span></div>
+  </div></div>
+
+  <!-- S3: logo -->
+  <div class="scene" id="s3"><div class="cam" id="c3">
+    <svg id="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6d5efc"/><path id="logoPath" d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg>
+    <div class="center" id="wordmark">Codebase Intelligence</div>
+    <div class="center" id="tagline">Ask any GitHub repo <span class="hl"><span class="mark"></span><span class="txt">anything.</span></span></div>
+  </div></div>
+
+  <!-- S4: indexing -->
+  <div class="scene" id="s4"><div class="cam" id="c4">
+    <div class="center" id="s4cap">Paste a URL. <span class="dim">That's the setup.</span></div>
+    <div id="urlBox" class="glass">
+      <svg class="gh" viewBox="0 0 16 16" fill="#ededed"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <div id="urlText"></div>
+      <div id="idxBtn">Index</div>
+    </div>
+    <div id="pipe">
+      <div class="step glass" id="st0"><div class="k">01 · Clone <span class="ind"></span></div><div class="big" id="b0">shallow</div><div class="sub">temp dir, always cleaned up</div><div class="bar"></div></div>
+      <div class="step glass" id="st1"><div class="k">02 · Parse <span class="ind"></span></div><div class="big" id="b1">0</div><div class="sub">chunks · tree-sitter, 300+ languages</div><div class="bar"></div></div>
+      <div class="step glass" id="st2"><div class="k">03 · Graph <span class="ind"></span></div><div class="big" id="b2">0</div><div class="sub">calls · imports · contains</div><div class="bar"></div></div>
+      <div class="step glass" id="st3"><div class="k">04 · Embed <span class="ind"></span></div><div class="big" id="b3">0%</div><div class="sub">on your machine, via Ollama</div><div class="bar"></div></div>
+    </div>
+  </div></div>
+
+  <!-- S5: knowledge graph in 3D -->
+  <div class="scene" id="s5"><div class="cam" id="c5">
+    <div id="g3d"><div id="gPlane">
+      <svg id="graphSvg" viewBox="0 0 1920 1080"><g id="gHulls"></g><g id="gEdges"></g><g id="gPulse"></g><g id="gNodes"></g><g id="gLabels"></g></svg>
+    </div></div>
+    <div id="s5cap"><h2 id="s5h">It reads code<br>the way you do.</h2><p id="s5p">Functions, classes and calls become a knowledge graph, clustered into modules and ranked by what matters.</p></div>
+  </div></div>
+
+  <!-- S6: the app -->
+  <div class="scene" id="s6"><div class="cam" id="c6">
+    <div id="s6cap"><b>Deep mode.</b> An agent that researches before it answers.</div>
+    <div id="w3d"><div id="win">
+      <div id="side">
+        <div class="brandRow"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6d5efc"/><path d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Codebase Intelligence</div>
+        <div class="sideLbl">REPOSITORIES</div>
+        <div class="repo on"><span>pallets/flask</span><span class="st">ready</span></div>
+        <div class="repo"><span>go-chi/chi</span><span class="st">ready</span></div>
+        <div class="repo"><span>pallets/itsdangerous</span><span class="st">ready</span></div>
+        <div class="repo"><span>axios/axios</span><span class="st">ready</span></div>
+      </div>
+      <div id="chat">
+        <div id="qcard"><span>How are session cookies signed?</span><span class="chip">DEEP</span></div>
+        <div id="trace"></div>
+        <div id="answer"></div>
+        <div id="composer"><span class="q" id="cq"></span><div id="sendBtn"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1a1206" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div></div>
+      </div>
+      <div id="panelMorph"></div>
+      <div id="codePanel"><div id="codeHead">src/flask/sessions.py <b>:298–310</b></div><div id="codeBody"></div></div>
+    </div></div>
+  </div></div>
+
+  <!-- S7: stats, chained with waterfall cuts -->
+  <div class="scene" id="s7"><div class="cam" id="c7">
+    <div id="grid"></div>
+    <div class="stat" id="k0"><div class="n">100<span class="a">%</span> local.</div><div class="s">Runs on Ollama. No API key. Your code never leaves your machine.</div></div>
+    <div class="stat" id="k1"><div class="n">300<span class="a">+</span> languages.</div><div class="s">Chunked by syntax into functions, classes and methods.</div></div>
+    <div class="stat" id="k2"><div class="n">2.9<span class="a">s</span> re-index.</div><div class="s">Only code that changed gets embedded again.</div></div>
+    <div class="stat" id="k3"><div class="n" style="font-size:184px">Every answer cited<span class="a">.</span></div><div class="s">File and line range, one click from the code.</div></div>
+    <div id="statRule"></div>
+  </div></div>
+
+  <!-- S8: end card -->
+  <div class="scene" id="s8"><div class="cam" id="c8">
+    <svg id="endLogo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#6d5efc"/><path d="M11 10l-5 6 5 6M21 10l5 6-5 6M18 8l-4 16" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="center" id="endLine">Stop grepping. <span class="hl"><span class="mark"></span><span class="txt" id="endAsk">Start asking.</span></span></div>
+    <div class="center" id="endSub">Codebase Intelligence · open source · runs on your laptop</div>
+    <div class="center" id="endUrl">github.com/<span>VijayJoshi17/Codebase-Intelligence-App</span></div>
+  </div></div>
+
+  <div id="morph"></div>
+  <svg id="cursor" viewBox="0 0 24 24"><path d="M5.5 3.2v16.2l4.3-4.1 2.7 6.3 2.9-1.2-2.7-6.2h6z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+
+<script>
+// ===================================================================== helpers
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, x) => a + (b - a) * x;
+const p4in = x => x * x * x * x, p4out = x => 1 - Math.pow(1 - x, 4);
+const p3in = x => x * x * x, p3out = x => 1 - Math.pow(1 - x, 3);
+const eo = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const sio = x => -(Math.cos(Math.PI * x) - 1) / 2;
+const back = (x, c = 1.5) => { const d = c + 1; return 1 + d * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// wrap each word of an element's text in .w spans (keeps inner markup, skips highlighter marks)
+function splitWords(el) {
+  const walk = node => {
+    [...node.childNodes].forEach(ch => {
+      if (ch.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        ch.textContent.split(/(\s+)/).forEach(p => { if (!p) return; if (/^\s+$/.test(p)) frag.appendChild(document.createTextNode(p)); else { const s = document.createElement("span"); s.className = "w"; s.textContent = p; frag.appendChild(s); } });
+        ch.replaceWith(frag);
+      } else if (ch.nodeType === 1 && !ch.classList.contains("mark") && ch.tagName !== "BR") walk(ch);
+    });
+  };
+  walk(el);
+  return [...el.querySelectorAll(".w")];
+}
+// waterfall ENTRY: words whip up from below, binary opacity, accelerating cascade
+function waterfallIn(words, t, t0, dist = 50, dur = 0.18) {
+  let s = t0, gap = 0.06;
+  words.forEach(w => {
+    const p = P(t, s, s + dur);
+    w.style.opacity = t >= s ? 1 : 0;
+    w.style.transform = `translateY(${(1 - p4out(p)) * dist}px)`;
+    s += gap; gap *= 0.86;
+  });
+}
+// waterfall CUT exit: words ramp out LEFT on power4.in, the last one dies at the cut
+function waterfallOut(words, t, cut, dist = 230) {
+  const n = words.length;
+  words.forEach((w, i) => {
+    const a = cut - 0.34 - (n - 1 - i) * 0.022;
+    if (t < a) return;
+    const p = P(t, a, a + 0.34);
+    w.style.transform = `translateX(${-p4in(p) * dist}px)`;
+    w.style.opacity = 1 - P(t, a + 0.06, a + 0.3);
+  });
+}
+// waterfall CUT entry: words arrive mid-flight from the right
+function waterfallCutIn(words, t, cut, dist = 230) {
+  let s = cut, gap = 0.05;
+  words.forEach(w => {
+    const p = P(t, s, s + 0.3);
+    w.style.opacity = t < s ? 0 : 0.35 + 0.65 * Math.min(1, p / 0.5);
+    w.style.transform = `translateX(${(1 - p4out(p)) * dist}px)`;
+    s += gap; gap *= 0.84;
+  });
+}
+
+// camera path: keyframes [t, x, y, scale], eased segment by segment so the camera never rests
+function camPath(t, keys) {
+  if (t <= keys[0][0]) return keys[0].slice(1);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t <= b[0]) { const e = sio(P(t, a[0], b[0])); return [lerp(a[1], b[1], e), lerp(a[2], b[2], e), lerp(a[3], b[3], e)]; }
+  }
+  return keys[keys.length - 1].slice(1);
+}
+
+// ===================================================================== seams
+// left = cut-the-curve (the film's current), zf = zoom-through forward, zb = inverse zoom (arrival)
+const SCENES = [
+  { id: "s1", a: 0.0, b: 4.4, outK: "zf" },
+  { id: "s2", a: 4.4, b: 8.0, inK: "zf" },
+  { id: "s3", a: 8.0, b: 10.6, outK: "left" },
+  { id: "s4", a: 10.6, b: 16.4, inK: "left", outK: "left" },
+  { id: "s5", a: 16.4, b: 22.6, inK: "left", outK: "zf" },
+  { id: "s6", a: 22.6, b: 33.0, inK: "zf", outK: "left" },
+  { id: "s7", a: 33.0, b: 38.6, outK: "zb" },
+  { id: "s8", a: 38.6, b: 44.5, inK: "zb", outK: "end" },
+];
+function seamTransform(sc, t) {
+  let x = 0, s = 1, blur = 0, op = 1;
+  const inD = sc.inK === "left" ? 0.42 : 0.5, outD = sc.outK === "left" ? 0.32 : 0.22;
+  if (sc.inK && t < sc.a + inD) {
+    const p = P(t, sc.a, sc.a + inD);
+    if (sc.inK === "left") { x = (1 - p4out(p)) * 230; op = 0.35 + 0.65 * Math.min(1, p / 0.45); blur = (1 - p) * 18; }
+    if (sc.inK === "zf") { s = lerp(0.75, 1, eo(p)); op = 0.15 + 0.85 * eo(p); blur = (1 - eo(p)) * 18; }
+    if (sc.inK === "zb") { s = lerp(1.25, 1, eo(p)); op = 0.15 + 0.85 * eo(p); blur = (1 - eo(p)) * 18; }
+  }
+  if (sc.outK && sc.outK !== "end" && t > sc.b - outD) {
+    const p = P(t, sc.b - outD, sc.b);
+    if (sc.outK === "left") { x = -p4in(p) * 230; op = 1 - P(t, sc.b - outD * 0.7, sc.b); blur = p * 18; }
+    if (sc.outK === "zf") { s = lerp(1, 1.2, p3in(p)); op = lerp(1, 0.15, p); blur = p * 18; }
+    if (sc.outK === "zb") { s = lerp(1, 0.8, p3in(p)); op = lerp(1, 0.15, p); blur = p * 18; }
+  }
+  if (sc.outK === "end") op = 1 - P(t, 43.9, 44.5);
+  return { x, s, blur, op };
+}
+
+// ===================================================================== builds
+const SNIP = [
+  "def wsgi_app(self, environ, start_response):", "    ctx = self.request_context(environ)", "    error = None", "    try:", "        ctx.push()",
+  "        response = self.full_dispatch_request()", "    except Exception as e:", "        response = self.handle_exception(e)", "export function createRouter(opts) {",
+  "  const routes = new Map();", "  return { match, mount, use };", "}", "func (mx *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {",
+  "    rctx := mx.pool.Get().(*Context)", "    mx.handler.ServeHTTP(w, r)", "impl Drop for Connection {", "    fn drop(&mut self) { self.close(); }",
+  "class BlueprintSetupState:", "    def add_url_rule(self, rule, endpoint=None,", "@app.route(\"/login\", methods=[\"POST\"])", "if (!res.ok) throw new HttpError(res);",
+  "const retry = defaultRetryOptions.retries;", "    return self.view_functions[rule.endpoint](**view_args)", "import { useQuery } from \"./hooks\";",
+  "    raise BadRequestKeyError(key)", "    for key, value in headers.items():", "public final class SessionManager {", "  private final Map<String, Session> cache;",
+  "    if not self.secret_key:", "        return None", "  await queue.flush({ timeout: 5_000 });", "#[derive(Debug, Clone, Serialize)]", "",
+  "    self._got_first_request = True", "type Middleware func(http.Handler) http.Handler", "const signer = new Signer(secret, { salt });",
+  "SELECT id, name FROM users WHERE org_id = $1", "  if err != nil {", "      return nil, fmt.Errorf(\"dial: %w\", err)", "  }",
+];
+const LINE_COLORS = ["#3b3b40", "#36363a", "#424247", "#3a3a3f", "rgba(143,180,227,.34)", "rgba(194,166,220,.32)", "rgba(159,197,159,.3)", "rgba(229,164,59,.28)"];
+(function () {
+  const r = rng(7);
+  for (let c = 0; c < 7; c++) {
+    const col = document.createElement("div"); col.className = "col"; col.dataset.speed = (0.75 + r() * 0.6).toFixed(3); col.dataset.off = Math.floor(r() * 900);
+    let html = "";
+    for (let i = 0; i < 260; i++) html += `<span style="color:${LINE_COLORS[Math.floor(r() * LINE_COLORS.length)]}">${SNIP[Math.floor(r() * SNIP.length)].replace(/</g, "&lt;") || " "}</span>`;
+    col.innerHTML = html; $("plane").appendChild(col);
+  }
+})();
+$("h1").innerHTML = `<span class="w" id="n1">0</span> <span class="w">files.</span>`;
+$("h2").innerHTML = `<span class="w" id="n2">0</span> <span class="w">lines.</span>`;
+const W_h1 = [...$("h1").querySelectorAll(".w")];
+
+(function () {
+  const K = s => `<span style="color:var(--kw)">${s}</span>`, F = s => `<span style="color:var(--fn)">${s}</span>`;
+  const rows = [[294, `    digest_method = staticmethod(_lazy_sha1)`], [295, `    key_derivation = "hmac"`], [296, `    serializer = session_json_serializer`], [297, ``], [298, `HERO`],
+    [299, `        if not app.secret_key:`], [300, `            return None`], [301, `        signer_kwargs = dict(`]];
+  $("editor").innerHTML = rows.map(([n, h]) => h === "HERO"
+    ? `<div id="heroRow"><div id="heroMark"></div><span id="heroTxt"><span class="ln">${n}</span>    ${K("def")} ${F("get_signing_serializer")}(self, app):</span></div>`
+    : `<div class="erow"><span class="ln">${n}</span><span class="dim">${h || " "}</span></div>`).join("");
+})();
+const W_s2 = splitWords($("s2cap"));
+const W_word = (() => { const el = $("wordmark"); el.innerHTML = el.textContent.split("").map(c => `<span class="w">${c === " " ? "&nbsp;" : c}</span>`).join(""); return [...el.querySelectorAll(".w")]; })();
+const W_tag = splitWords($("tagline"));
+const W_s4 = splitWords($("s4cap"));
+const W_s5h = splitWords($("s5h")), W_s5p = splitWords($("s5p"));
+const W_s6 = splitWords($("s6cap"));
+const STATS = [0, 1, 2, 3].map(i => ({ n: splitWords($("k" + i).querySelector(".n")), s: $("k" + i).querySelector(".s") }));
+const W_endSub = splitWords($("endSub"));
+
+// dark "ink" copies of highlighted text, revealed by a clip that follows the marker edge
+document.querySelectorAll(".hl").forEach(h => { const ink = document.createElement("span"); ink.className = "ink"; ink.textContent = h.querySelector(".txt").textContent; h.appendChild(ink); });
+(function () { const ink = $("heroTxt").cloneNode(true); ink.id = "heroInk"; ink.querySelector(".ln").style.visibility = "hidden"; $("heroRow").appendChild(ink); })();
+function inkTo(hl, m) { hl.querySelector(".ink").style.clipPath = `inset(-10% ${(1 - m) * 100}% -10% 0)`; }
+
+// --- graph
+const CLUSTERS = [
+  { name: "Routing & dispatch", color: "#8fb4e3", cx: 1270, cy: 330, r: 175, hub: "Flask.wsgi_app" },
+  { name: "Sessions & signing", color: "#e5a43b", cx: 1530, cy: 610, r: 150, hub: "SecureCookieSessionInterface" },
+  { name: "Templating", color: "#9fc59f", cx: 1220, cy: 820, r: 145, hub: "render_template" },
+  { name: "Blueprints", color: "#c2a6dc", cx: 990, cy: 580, r: 125, hub: "Blueprint.route" },
+  { name: "CLI", color: "#d7a77a", cx: 1640, cy: 280, r: 95, hub: "FlaskGroup" },
+];
+const NODES = [], EDGES = [];
+let PATH, PULSES, PATH_LINES, PATH_NODES, TARGET_NODE;
+(function () {
+  const r = rng(42), ns = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  CLUSTERS.forEach((c, ci) => {
+    const n = ci === 4 ? 9 : 17;
+    for (let i = 0; i < n; i++) {
+      const hub = i === 0, ang = r() * Math.PI * 2, rad = hub ? 0 : (0.3 + 0.7 * Math.sqrt(r())) * c.r;
+      NODES.push({ ci, hub, x: c.cx + Math.cos(ang) * rad, y: c.cy + Math.sin(ang) * rad * 0.85, s: hub ? 15 : 4 + r() * 6, label: hub ? c.hub : null });
+    }
+  });
+  const byC = ci => NODES.map((n, i) => [n, i]).filter(([n]) => n.ci === ci).map(([, i]) => i);
+  CLUSTERS.forEach((c, ci) => { const ids = byC(ci); ids.forEach((id, k) => { if (k > 0) EDGES.push([ids[0], id]); if (r() < .55) { const o = ids[1 + Math.floor(r() * (ids.length - 1))]; if (o !== id) EDGES.push([id, o]); } }); });
+  [[0, 1], [0, 3], [0, 2], [1, 2], [3, 2], [0, 4], [1, 4], [3, 1], [0, 1], [2, 0]].forEach(([a, b]) => { const A = byC(a), B = byC(b); EDGES.push([A[Math.floor(r() * A.length)], B[Math.floor(r() * B.length)]]); });
+  const sIds = byC(1);
+  NODES[sIds[3]].label = "get_signing_serializer"; NODES[sIds[3]].s = 9;
+  NODES[byC(0)[5]].label = "full_dispatch_request"; NODES[byC(0)[5]].s = 8;
+  NODES[byC(2)[4]].label = "Environment.get_template"; NODES[byC(2)[4]].s = 8;
+  CLUSTERS.forEach(c => {
+    c.hull = mk("circle", { cx: c.cx, cy: c.cy, r: c.r * 1.18, fill: c.color, opacity: 0 }); $("gHulls").appendChild(c.hull);
+    c.lbl = mk("text", { x: c.cx, y: c.cy - c.r * 1.18 - 18, "text-anchor": "middle", fill: c.color, "font-family": "Geist Mono", "font-size": 20, "letter-spacing": "1.5", opacity: 0 }); c.lbl.textContent = c.name.toUpperCase(); $("gLabels").appendChild(c.lbl);
+  });
+  const wh = byC(0)[0], sh = sIds[0], gss = sIds[3], os = sIds[6], bh = byC(3)[0];
+  PATH = [[wh, sh], [bh, sh], [sh, os], [sh, gss]];
+  PATH.forEach(p => { if (!EDGES.some(e => (e[0] === p[0] && e[1] === p[1]) || (e[0] === p[1] && e[1] === p[0]))) EDGES.push([p[0], p[1]]); });
+  EDGES.forEach(e => { const a = NODES[e[0]], b = NODES[e[1]]; e.len = Math.hypot(a.x - b.x, a.y - b.y); e.el = mk("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: "rgba(237,237,237,.22)", "stroke-width": 1.4, "stroke-dasharray": e.len, "stroke-dashoffset": e.len }); $("gEdges").appendChild(e.el); });
+  NODES.forEach(n => {
+    n.d = Math.hypot(n.x - 1250, n.y - 560);
+    n.el = mk("circle", { cx: n.x, cy: n.y, r: 0, fill: "#a1a1a6" }); $("gNodes").appendChild(n.el);
+    if (n.label) { const rt = n.x > 1450; n.tl = mk("text", { x: rt ? n.x - n.s - 10 : n.x + n.s + 10, y: n.y + (rt ? -14 : 6), "text-anchor": rt ? "end" : "start", fill: "#ededed", "font-family": "Geist Mono", "font-size": n.hub ? 19 : 16, opacity: 0 }); n.tl.textContent = n.label; $("gLabels").appendChild(n.tl); }
+  });
+  PULSES = PATH.map(() => { const c = mk("circle", { r: 7, fill: "#e5a43b", opacity: 0 }); $("gPulse").appendChild(c); return c; });
+  PATH_LINES = PATH.map(p => { const a = NODES[p[0]]; const l = mk("line", { x1: a.x, y1: a.y, x2: a.x, y2: a.y, stroke: "#e5a43b", "stroke-width": 3, opacity: 0 }); $("gPulse").appendChild(l); return l; });
+  PATH_NODES = [wh, sh, gss, os, bh];
+  TARGET_NODE = NODES[gss];
+})();
+
+// --- app
+const TRACE = [
+  ["search_code", "\"session cookie signing\"", "8 hits"],
+  ["lookup_symbol", "SecureCookieSessionInterface", "sessions.py:292"],
+  ["read_lines", "sessions.py:298–310", "13 lines"],
+  ["find_callers", "get_signing_serializer", "2 callers"],
+  ["read_lines", "sessions.py:312–315", "4 lines"],
+];
+$("trace").innerHTML = TRACE.map(([f, a, r]) => `<div class="tr"><span class="ic"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="#4cc38a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="fn">${f}</span><span>(${a})</span><span class="res">→ ${r}</span></div>`).join("");
+const ANS = [
+  ["t", "Flask signs the session cookie with "], ["c", "itsdangerous"], ["t", ". "], ["c", "get_signing_serializer"], ["t", " builds a "], ["c", "URLSafeTimedSerializer"],
+  ["t", " from "], ["c", "app.secret_key"], ["t", ", salted with "], ["c", "\"cookie-session\""], ["t", " and HMAC key derivation "], ["k", "sessions.py:298–310"],
+  ["t", ". With no secret key it returns "], ["c", "None"], ["t", " and the session can't be opened "], ["k", "sessions.py:312–315"], ["t", "."],
+];
+const ANS_LEN = ANS.reduce((s, [, x]) => s + x.length, 0);
+let lastAns = -1;
+function renderAnswer(n) {
+  if (n === lastAns) return; lastAns = n;
+  let left = n, html = "";
+  for (const [ty, tx] of ANS) {
+    if (left <= 0) break;
+    const part = tx.slice(0, left); left -= tx.length;
+    const esc = part.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    if (ty === "t") html += esc; else if (ty === "c") html += `<code>${esc}</code>`;
+    else html += `<span class="cite"${part.length === tx.length ? ` data-c="1"` : ""}>${esc}</span>`;
+  }
+  if (n < ANS_LEN && n > 0) html += `<span class="caret" style="height:28px"></span>`;
+  $("answer").innerHTML = html;
+}
+const Kc = s => `<span style="color:var(--kw)">${s}</span>`, Fc = s => `<span style="color:var(--fn)">${s}</span>`, Sc = s => `<span style="color:var(--str)">${s}</span>`, Yc = s => `<span style="color:var(--ty)">${s}</span>`, Cc = s => `<span style="color:var(--com)">${s}</span>`;
+const CODE = [
+  [292, `${Kc("class")} ${Yc("SecureCookieSessionInterface")}(SessionInterface):`], [293, `    salt = ${Sc('"cookie-session"')}`], [294, `    digest_method = ${Fc("staticmethod")}(_lazy_sha1)`],
+  [295, `    key_derivation = ${Sc('"hmac"')}`], [296, `    serializer = session_json_serializer`], [297, ``], [298, `    ${Kc("def")} ${Fc("get_signing_serializer")}(self, app):`],
+  [299, `        ${Kc("if not")} app.secret_key:`], [300, `            ${Kc("return")} ${Kc("None")}`], [301, `        signer_kwargs = ${Fc("dict")}(`], [302, `            key_derivation=self.key_derivation,`],
+  [303, `            digest_method=self.digest_method,`], [304, `        )`], [305, `        ${Kc("return")} ${Yc("URLSafeTimedSerializer")}(`], [306, `            app.secret_key,`], [307, `            salt=self.salt,`],
+  [308, `            serializer=self.serializer,`], [309, `            signer_kwargs=signer_kwargs,`], [310, `        )`], [311, ``], [312, `    ${Kc("def")} ${Fc("open_session")}(self, app, request):`],
+  [313, `        s = self.${Fc("get_signing_serializer")}(app)`], [314, `        ${Kc("if")} s ${Kc("is")} ${Kc("None")}:`], [315, `            ${Kc("return")} ${Kc("None")}  ${Cc("# no secret key set")}`],
+];
+$("codeBody").innerHTML = CODE.map(([n, h]) => `<div class="cl"><div class="bg"></div><div class="bd"></div><span class="ln">${n}</span><span class="tx">${h || " "}</span></div>`).join("");
+
+// ===================================================================== cursor
+// Targets are functions, evaluated every frame, so the cursor tracks UI that the camera is moving.
+const rectC = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+const rectL = (el, fx = 0, fy = 0.5) => { const r = el.getBoundingClientRect(); return [r.left + r.width * fx, r.top + r.height * fy]; };
+const heroStart = () => { const r = $("heroRow").getBoundingClientRect(), s = r.width / $("heroRow").offsetWidth; return [r.left + 146 * s, r.top + r.height * 0.55]; };
+const heroEnd = () => { const r = $("heroRow").getBoundingClientRect(), s = r.width / $("heroRow").offsetWidth; return [r.left + ($("heroTxt").offsetWidth + 10) * s, r.top + r.height * 0.55]; };
+const citeAt = () => { const c = $("answer").querySelector(".cite[data-c]"); return c ? rectC(c) : [900, 800]; };
+const CURSOR = [
+  { a: 4.75, b: 5.45, from: () => [700, 1260], to: heroStart },
+  { a: 5.55, b: 6.25, from: heroStart, to: heroEnd, drag: true },
+  { a: 6.4, b: 6.95, from: heroEnd, to: () => [1500, 1260], ease: p3in },
+  { a: 10.85, b: 11.35, from: () => [900, 1260], to: () => rectL($("urlText"), 0.1, 0.5) },
+  { a: 12.3, b: 12.7, from: () => rectL($("urlText"), 0.1, 0.5), to: () => rectC($("idxBtn")) },
+  { a: 12.95, b: 13.45, from: () => rectC($("idxBtn")), to: () => [1700, 1260], ease: p3in },
+  { a: 23.2, b: 23.7, from: () => [1000, 1260], to: () => rectL($("composer"), 0.2, 0.5) },
+  { a: 24.75, b: 25.1, from: () => rectL($("composer"), 0.2, 0.5), to: () => rectC($("sendBtn")) },
+  { a: 25.3, b: 25.8, from: () => rectC($("sendBtn")), to: () => [1900, 1260], ease: p3in },
+  { a: 29.85, b: 30.4, from: () => [1300, 1260], to: citeAt },
+  { a: 30.65, b: 31.15, from: citeAt, to: () => [700, 1260], ease: p3in },
+  { a: 39.25, b: 39.8, from: () => [1150, 1260], to: () => rectL($("endAsk"), 0.0, 0.62) },
+  { a: 39.85, b: 40.45, from: () => rectL($("endAsk"), 0.0, 0.62), to: () => rectL($("endAsk"), 1.0, 0.62), drag: true },
+  { a: 40.55, b: 41.1, from: () => rectL($("endAsk"), 1.0, 0.62), to: () => [1650, 1260], ease: p3in },
+];
+const CLICKS = [5.5, 11.4, 12.75, 23.75, 25.15, 30.45, 39.82];
+const HOLDS = [[5.5, 6.3], [39.82, 40.5]];
+function placeCursor(t) {
+  const el = $("cursor");
+  let pos = null;
+  for (let i = 0; i < CURSOR.length; i++) {
+    const s = CURSOR[i], next = CURSOR[i + 1];
+    if (t >= s.a && t <= s.b) { const p = P(t, s.a, s.b), e = s.drag ? sio(p) : (s.ease || p3out)(p); const A = s.from(), B = s.to(); pos = [lerp(A[0], B[0], e), lerp(A[1], B[1], e)]; break; }
+    if (t > s.b && next && t < next.a) { const B = s.to(); if (B[1] < 1200) pos = B; break; }
+  }
+  if (!pos) { el.style.visibility = "hidden"; return; }
+  el.style.visibility = "visible";
+  let sc = 1;
+  CLICKS.forEach(c => { if (t >= c - 0.06 && t < c + 0.2) sc = Math.min(sc, 1 - 0.16 * (t < c ? P(t, c - 0.06, c) : 1 - P(t, c + 0.05, c + 0.2))); });
+  HOLDS.forEach(([a, b]) => { if (t >= a && t < b) sc = Math.min(sc, 0.86); });
+  el.style.transform = `translate(${pos[0] - 0.23 * 120}px, ${pos[1] - 0.13 * 120}px) scale(${sc})`;
+}
+
+// ===================================================================== render(t)
+const URL_STR = "https://github.com/pallets/flask";
+const Q_STR = "How are session cookies signed?";
+
+function render(t) {
+  const f = Math.floor(t * 30);
+  $("grain").style.transform = `translate(${(f * 37) % 50 - 25}px, ${(f * 53) % 50 - 25}px)`;
+  $("bgglow").style.transform = `translate(${-t * 14}px, 0)`;
+
+  SCENES.forEach(sc => {
+    const el = $(sc.id), vis = t >= sc.a && t < sc.b;
+    el.style.display = vis ? "block" : "none";
+    el.style.visibility = "visible";
+    if (!vis) return;
+    const { x, s, blur, op } = seamTransform(sc, t);
+    el.style.transform = `translateX(${x}px) scale(${s})`;
+    el.style.opacity = op;
+    el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : "none";
+  });
+
+  // ---------------- S1 (0 – 4.4): 3D code plane; headline swaps zoom through the camera
+  if (t < 4.4) {
+    $("c1").style.transform = `scale(${1 + p3in(P(t, 0, 4.4)) * 0.14})`;
+    const scroll = 120 * t + 95 * t * t;
+    $("plane").style.transform = `perspective(1200px) rotateX(${lerp(38, 30, P(t, 0, 4.4))}deg) rotateZ(${lerp(-10, -4, sio(P(t, 0, 4.4)))}deg) scale(1.25)`;
+    document.querySelectorAll(".col").forEach(c => c.style.transform = `translateY(${-(scroll * c.dataset.speed) - c.dataset.off}px)`);
+    $("n1").textContent = fmt(1284 * eo(P(t, 0.25, 1.35)));
+    $("n2").textContent = fmt(312906 * eo(P(t, 1.55, 2.7)));
+    const zt = (el, inAt, outAt, words) => {
+      if (t < inAt || t >= outAt) { el.style.visibility = "hidden"; return; }
+      el.style.visibility = "visible";
+      let s = 1, b = 0, o = 1;
+      if (!words && t < inAt + 0.5) { const p = eo(P(t, inAt, inAt + 0.5)); s = lerp(0.75, 1, p); b = (1 - p) * 10; o = 0.15 + 0.85 * p; }
+      if (t > outAt - 0.2) { const p = P(t, outAt - 0.2, outAt); s = lerp(1, 1.2, p3in(p)); b = p * 10; o = lerp(1, 0.15, p); }
+      el.style.transform = `translateY(-50%) scale(${s})`; el.style.filter = b > .05 ? `blur(${b}px)` : "none"; el.style.opacity = o;
+      if (words) waterfallIn(words, t, inAt, 70, 0.2);
+    };
+    zt($("h1"), 0.2, 1.55, W_h1);
+    zt($("h2"), 1.55, 2.95);
+    zt($("h3"), 2.95, 4.4);
+  }
+
+  // ---------------- S2 (4.4 – 8.0): cursor drags the highlighter; the mark morphs into the logo
+  const mo = $("morph");
+  if (t >= 4.4 && t < 8.0) {
+    const k = sio(P(t, 4.4, 7.35));
+    $("c2").style.transform = `perspective(1400px) rotateY(${lerp(-9, 0, k)}deg) rotateX(${lerp(6, 0, k)}deg) scale(${0.96 + k * 0.16}) translate(${lerp(-60, 30, k)}px, ${lerp(40, -10, k)}px)`;
+    const m = sio(P(t, 5.55, 6.25));
+    $("heroMark").style.width = (m * ($("heroTxt").offsetWidth + 10 - 146)) + "px";
+    const markR = 146 + m * ($("heroTxt").offsetWidth + 10 - 146);
+    $("heroInk").style.clipPath = `inset(-10% ${Math.max(0, $("heroTxt").offsetWidth - markR)}px -10% 146px)`;
+    $("heroInk").style.opacity = $("heroTxt").style.opacity || 1;
+    document.querySelectorAll(".erow").forEach((r, i) => { const p = P(t, 7.35 + i * 0.015, 7.62 + i * 0.015); r.style.opacity = 1 - p; r.style.transform = `translateY(${p4in(p) * (i < 4 ? -140 : 140)}px)`; r.style.filter = p > 0 ? `blur(${p * 8}px)` : "none"; });
+    waterfallIn(W_s2.slice(0, 5), t, 6.3, 50, 0.18);
+    waterfallIn(W_s2.slice(5), t, 6.9, 50, 0.2);
+    const capOut = P(t, 7.35, 7.6);
+    $("s2cap").style.opacity = 1 - capOut; $("s2cap").style.transform = `translateY(${p4in(capOut) * 140}px)`;
+    if (t >= 7.45) {
+      $("heroMark").style.visibility = "visible";
+      const r0 = $("heroMark").getBoundingClientRect();
+      const p = P(t, 7.45, 8.0), e = p4in(p) * 0.3 + eio(p) * 0.7;
+      mo.style.visibility = "visible";
+      mo.style.left = lerp(r0.left, 885, e) + "px"; mo.style.top = lerp(r0.top, 300, e) + "px";
+      mo.style.width = lerp(r0.width, 150, e) + "px"; mo.style.height = lerp(r0.height, 150, e) + "px";
+      mo.style.borderRadius = lerp(6, 37, e) + "px";
+      const c = P(t, 7.7, 8.0);
+      mo.style.background = `rgb(${lerp(229, 109, c)},${lerp(164, 94, c)},${lerp(59, 252, c)})`;
+      $("heroMark").style.visibility = "hidden"; $("heroTxt").style.opacity = 1 - P(t, 7.45, 7.6); $("heroInk").style.opacity = 1 - P(t, 7.45, 7.6);
+    } else { mo.style.visibility = "hidden"; $("heroMark").style.visibility = "visible"; $("heroTxt").style.opacity = 1; }
+  } else mo.style.visibility = "hidden";
+
+  // ---------------- S3 (8.0 – 10.6): logo lands, wordmark waterfall, nudge, tagline swipe
+  if (t >= 8.0 && t < 10.6) {
+    $("c3").style.transform = `scale(${1 + sio(P(t, 8.0, 10.6)) * 0.05})`;
+    const land = P(t, 8.0, 8.35), nud = p4out(P(t, 9.05, 9.45));
+    $("logo").style.transform = `translateY(${-nud * 30}px) scale(${t < 8.35 ? lerp(1.12, 1, back(land, 2)) : 1})`;
+    $("logoPath").setAttribute("stroke-dashoffset", 1 - eio(P(t, 8.08, 8.6)));
+    $("wordmark").style.transform = `translateY(${-nud * 30}px)`;
+    waterfallIn(W_word, t, 8.3, 70, 0.17);
+    waterfallIn(W_tag, t, 9.15, 46, 0.16);
+    $("tagline").style.transform = `translateY(${-nud * 10}px)`;
+    const sw = sio(P(t, 9.55, 9.95));
+    $("tagline").querySelector(".mark").style.transform = `scaleX(${sw})`;
+    inkTo($("tagline").querySelector(".hl"), sw);
+  }
+
+  // ---------------- S4 (10.6 – 16.4): cursor types the URL and clicks Index; camera travels the pipeline
+  if (t >= 10.6 && t < 16.4) {
+    const push = sio(P(t, 12.85, 13.9)), travel = sio(P(t, 12.95, 16.4));
+    const typeCam = sio(P(t, 10.6, 12.6));
+    $("c4").style.transformOrigin = "960px 386px";
+    const tx0 = lerp(40, -70, typeCam), s0 = lerp(1.0, 1.16, typeCam);
+    $("c4").style.transform = `translate(${lerp(tx0, lerp(250, -1200, travel), push)}px, ${lerp(0, -170, push)}px) scale(${lerp(s0, 1.32, push)})`;
+    waterfallIn(W_s4, t, 10.7, 50, 0.18);
+    const nch = Math.floor(URL_STR.length * P(t, 11.45, 12.3)), focused = t >= 11.4;
+    $("urlBox").style.borderColor = focused ? "rgba(229,164,59,.55)" : "rgba(255,255,255,.10)";
+    $("urlText").innerHTML = (nch ? URL_STR.slice(0, nch) : "") + (focused && t < 12.75 && (t < 12.3 || Math.floor(t * 3) % 2 === 0) ? `<span class="caret"></span>` : "") + (!focused ? `<span class="ph">github.com/owner/repo</span>` : "");
+    const pr = t >= 12.69 && t < 12.95 ? (t < 12.75 ? P(t, 12.69, 12.75) : 1 - P(t, 12.75, 12.95)) : 0;
+    $("idxBtn").style.transform = `scale(${1 - pr * 0.1})`;
+    $("idxBtn").style.boxShadow = `0 0 ${70 * P(t, 12.75, 12.9) * (1 - P(t, 13.2, 13.8))}px rgba(229,164,59,.75)`;
+    [[13.0, 13.7], [13.7, 14.6], [14.6, 15.4], [15.4, 16.1]].forEach(([a, b], i) => {
+      const el = $("st" + i), s0 = 12.78 + i * 0.07, ap = P(t, s0, s0 + 0.22);
+      el.style.opacity = t >= s0 ? 1 : 0; el.style.transform = `translateY(${(1 - p4out(ap)) * 90}px)`;
+      const active = t >= a && t < b, done = t >= b;
+      el.style.borderColor = active ? "rgba(229,164,59,.6)" : done ? "rgba(76,195,138,.4)" : "rgba(255,255,255,.10)";
+      el.querySelector(".bar").style.width = (P(t, a, b) * 100) + "%";
+      el.querySelector(".bar").style.opacity = done ? 0 : 1;
+      const ck = back(P(t, b, b + 0.28), 1.6);
+      el.querySelector(".ind").innerHTML = done ? `<span class="chk" style="transform:scale(${ck})"><svg width="18" height="18" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="#0b0b0c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` : active ? `<span class="dot" style="transform:scale(${0.7 + 0.5 * P((t - a) % 0.5, 0, 0.5)})"></span>` : "";
+      el.querySelector(".big").style.color = t < a ? "var(--text3)" : "var(--text)";
+    });
+    $("b1").textContent = fmt(1103 * eio(P(t, 13.7, 14.55)));
+    $("b2").textContent = fmt(4812 * eio(P(t, 14.6, 15.35)));
+    $("b3").textContent = Math.round(100 * P(t, 15.4, 16.05)) + "%";
+  }
+
+  // ---------------- S5 (16.4 – 22.6): graph builds in 3D; camera arrives on the target node
+  if (t >= 16.4 && t < 22.6) {
+    const orbit = sio(P(t, 16.4, 22.6));
+    $("gPlane").style.transform = `rotateX(${lerp(24, 4, orbit)}deg) rotateY(${lerp(-40, 10, orbit)}deg) rotateZ(${lerp(-5, 0, orbit)}deg) scale(${lerp(0.82, 1.08, sio(P(t, 16.4, 20.6)))})`;
+    const tint = eio(P(t, 19.2, 19.9));
+    NODES.forEach((n, idx) => {
+      const a = 16.55 + (n.d / 900) * 1.5, p = back(P(t, a, a + 0.32), 1.6);
+      const onPath = PATH_NODES.includes(idx), dim = P(t, 20.4, 20.8) * (onPath ? 0 : 0.65);
+      n.el.setAttribute("r", Math.max(0, n.s * p * (n === TARGET_NODE ? 1 + 0.6 * eo(P(t, 21.9, 22.3)) : 1)));
+      n.el.setAttribute("fill", tint > 0.02 ? CLUSTERS[n.ci].color : "#a1a1a6");
+      n.el.setAttribute("opacity", lerp(0.7, 1, tint) * (1 - dim));
+      if (n.tl) n.tl.setAttribute("opacity", eo(P(t, 19.5, 19.9)) * (1 - P(t, 20.4, 20.8) * (onPath ? 0 : 0.8)));
+    });
+    EDGES.forEach((e, i) => {
+      const a = 17.1 + (i / EDGES.length) * 1.6, p = eio(P(t, a, a + 0.45));
+      e.el.setAttribute("stroke-dashoffset", e.len * (1 - p));
+      e.el.setAttribute("opacity", 1 - P(t, 20.4, 20.8) * 0.55);
+    });
+    CLUSTERS.forEach(c => { c.hull.setAttribute("opacity", tint * 0.07); c.lbl.setAttribute("opacity", eo(P(t, 19.3, 19.7)) * (1 - P(t, 20.4, 20.9) * 0.7)); });
+    PATH.forEach((pp, i) => {
+      const a = NODES[pp[0]], b = NODES[pp[1]], s0 = 20.6 + i * 0.3, k = eio(P(t, s0, s0 + 0.42));
+      PATH_LINES[i].setAttribute("x2", lerp(a.x, b.x, k)); PATH_LINES[i].setAttribute("y2", lerp(a.y, b.y, k)); PATH_LINES[i].setAttribute("opacity", k > 0 ? 0.95 : 0);
+      PULSES[i].setAttribute("cx", lerp(a.x, b.x, k)); PULSES[i].setAttribute("cy", lerp(a.y, b.y, k)); PULSES[i].setAttribute("opacity", k > 0 && k < 1 ? 1 : 0);
+    });
+    // camera: measure the target node's on-screen spot without the camera, then travel onto it
+    $("c5").style.transform = "none";
+    const nr = TARGET_NODE.el.getBoundingClientRect(), tx = nr.left + nr.width / 2, ty = nr.top + nr.height / 2;
+    const arrive = eio(P(t, 20.5, 22.6)), s = lerp(1, 2.6, arrive * 0.75 + p3in(P(t, 20.5, 22.6)) * 0.25);
+    $("c5").style.transformOrigin = "0 0";
+    $("c5").style.transform = `translate(${lerp(0, 960 - tx * s, arrive)}px, ${lerp(0, 540 - ty * s, arrive)}px) scale(${s})`;
+    waterfallIn(W_s5h, t, 16.75, 60, 0.2);
+    waterfallIn(W_s5p, t, 17.3, 36, 0.14);
+    const cp = P(t, 20.45, 20.95);
+    $("s5cap").style.transform = `translateX(${-p4in(cp) * 300}px)`; $("s5cap").style.opacity = 1 - cp;
+  }
+
+  // ---------------- S6 (22.6 – 33.0): the app, driven by the cursor
+  if (t >= 22.6 && t < 33.0) {
+    const settle = eo(P(t, 22.6, 23.5)), push = sio(P(t, 23.5, 30.3)), push2 = eio(P(t, 31.0, 33.0));
+    $("win").style.transform = `rotateX(${lerp(10, 0, settle)}deg) rotateY(${lerp(-6, 0, settle)}deg)`;
+    const [cx, cy, cs] = camPath(t, [
+      [22.6, 0, 0, 1.0], [23.4, 0, -20, 1.02],
+      [24.6, -60, -260, 1.22],           // push in on the composer while typing
+      [25.15, -40, -240, 1.2],
+      [25.75, -60, 300, 1.2],            // follow the question up to the top
+      [27.6, -80, 140, 1.16],            // ride down the agent trace
+      [29.6, -60, -40, 1.12],            // settle on the streaming answer
+      [30.5, 0, 0, 1.02],                // pull back as the citation opens
+      [31.0, 0, 0, 1.0], [33.0, -420, -10, 1.14],  // push into the code panel
+    ]);
+    $("c6").style.transformOrigin = "960px 560px";
+    $("c6").style.transform = `translate(${cx}px, ${cy}px) scale(${cs})`;
+    waterfallIn(W_s6, t, 22.8, 30, 0.14);
+    $("s6cap").style.opacity = 1 - P(t, 30.6, 31.0);
+    const focused = t >= 23.75 && t < 25.15, nq = Math.floor(Q_STR.length * P(t, 23.8, 24.75));
+    $("composer").style.borderColor = focused ? "rgba(229,164,59,.55)" : "var(--hair2)";
+    $("cq").innerHTML = t >= 25.15 ? `<span style="color:var(--text3)">Ask a follow-up…</span>` : t < 23.75 ? `<span style="color:var(--text3)">Ask about pallets/flask…</span>` : Q_STR.slice(0, nq) + (t < 24.75 || Math.floor(t * 3) % 2 === 0 ? `<span class="caret" style="height:30px"></span>` : "");
+    const pr = t >= 25.09 && t < 25.35 ? (t < 25.15 ? P(t, 25.09, 25.15) : 1 - P(t, 25.15, 25.35)) : 0;
+    $("sendBtn").style.transform = `scale(${1 - pr * 0.15})`;
+    const fly = eio(P(t, 25.15, 25.65));
+    $("qcard").style.visibility = t >= 25.15 ? "visible" : "hidden";
+    $("qcard").style.transform = `translateY(${(1 - fly) * 690}px) scale(${lerp(0.96, 1, fly)})`;
+    [...$("trace").children].forEach((row, i) => {
+      const a = 25.7 + i * 0.44, p = P(t, a, a + 0.22), ok = t > a + 0.3;
+      row.style.opacity = t >= a ? 1 : 0; row.style.transform = `translateY(${(1 - p4out(p)) * 30}px)`;
+      row.querySelector(".ic svg").style.opacity = ok ? 1 : 0;
+      row.querySelector(".ic").style.borderColor = ok ? "rgba(76,195,138,.6)" : "var(--accent)";
+      row.querySelector(".res").style.opacity = ok ? 1 : 0;
+    });
+    renderAnswer(t < 28.0 ? 0 : Math.floor(ANS_LEN * P(t, 28.0, 29.8)));
+    const cite = $("answer").querySelector(".cite[data-c]");
+    if (cite) { cite.style.background = t > 30.45 ? "rgba(229,164,59,.3)" : ""; cite.style.transform = `scale(${t > 30.39 && t < 30.6 ? 0.94 : 1})`; }
+    // the citation chip grows into the code panel; the chat makes room
+    const open = eio(P(t, 30.5, 31.05)), pm = $("panelMorph"), win = $("win");
+    $("side").style.transform = `translateX(${-open * 300}px)`;
+    $("chat").style.left = lerp(300, 0, open) + "px";
+    $("chat").style.right = lerp(0, 820, open) + "px";
+    [...$("trace").children].forEach(r => r.style.fontSize = lerp(21, 19, open) + "px");
+    $("answer").style.fontSize = lerp(28, 25, open) + "px";
+    if (t >= 30.5 && t < 31.05 && cite) {
+      const wr = win.getBoundingClientRect(), sc = wr.width / 1700, cr = cite.getBoundingClientRect();
+      const x0 = (cr.left - wr.left) / sc, y0 = (cr.top - wr.top) / sc, w0 = cr.width / sc, h0 = cr.height / sc;
+      pm.style.visibility = "visible";
+      pm.style.left = lerp(x0, 880, open) + "px"; pm.style.top = lerp(y0, 0, open) + "px";
+      pm.style.width = lerp(w0, 820, open) + "px"; pm.style.height = lerp(h0, 900, open) + "px";
+      pm.style.borderRadius = lerp(6, 0, open) + "px";
+      pm.style.background = `rgb(${lerp(70, 11, open)},${lerp(52, 11, open)},${lerp(24, 12, open)})`;
+    } else pm.style.visibility = "hidden";
+    $("codePanel").style.visibility = t >= 31.05 ? "visible" : "hidden";
+    [...$("codeBody").children].forEach((row, i) => {
+      const a = 31.0 + i * 0.012, p = P(t, a, a + 0.18), n = CODE[i][0], inR = n >= 298 && n <= 310, s = 31.45 + (n - 298) * 0.035;
+      row.style.opacity = t < a ? 0 : (!inR && t > 31.7 ? lerp(1, 0.45, P(t, 31.7, 32.1)) : 1);
+      row.style.transform = `translateY(${(1 - p4out(p)) * 24}px)`;
+      row.querySelector(".bg").style.transform = `scaleX(${inR ? eio(P(t, s, s + 0.3)) : 0})`;
+      row.querySelector(".bd").style.transform = `scaleY(${inR ? eo(P(t, s, s + 0.2)) : 0})`;
+    });
+  }
+
+  // ---------------- S7 (33.0 – 38.6): stats chained with waterfall cuts; the grid rides the current
+  if (t >= 33.0 && t < 38.6) {
+    $("grid").style.transform = `translate(${-(((t - 33) * 260) % 120)}px, 0)`;
+    $("c7").style.transform = `scale(${1 + sio(P(t, 33, 38.6)) * 0.04})`;
+    const CUTS = [33.0, 34.4, 35.75, 37.1];
+    STATS.forEach((st, i) => {
+      const a = CUTS[i], b = CUTS[i + 1] ?? 99, vis = t >= a && t < b;
+      $("k" + i).style.visibility = vis ? "visible" : "hidden";
+      if (!vis) return;
+      waterfallCutIn(st.n, t, a);
+      if (b < 99) waterfallOut(st.n, t, b);
+      const sp = P(t, a + 0.18, a + 0.45);
+      let tr = `translateY(${(1 - p4out(sp)) * 30}px)`, op = t < a + 0.18 ? 0 : 1;
+      if (b < 99 && t > b - 0.3) { tr += ` translateX(${-p4in(P(t, b - 0.3, b)) * 230}px)`; op = 1 - P(t, b - 0.24, b - 0.04); }
+      st.s.style.transform = tr; st.s.style.opacity = op;
+    });
+    let rw = 0; CUTS.forEach(c => rw += 110 * eio(P(t, c + 0.15, c + 0.55)));
+    $("statRule").style.width = rw + "px";
+  }
+
+  // ---------------- S8 (38.6 – 44.5): end card arrives; the cursor highlights "Start asking."
+  if (t >= 38.6) {
+    $("c8").style.transform = `scale(${1 + sio(P(t, 39.1, 44.5)) * 0.09}) translateY(${-sio(P(t, 40.6, 44.5)) * 14}px)`;
+    const m = sio(P(t, 39.85, 40.45));
+    $("endLine").querySelector(".mark").style.transform = `scaleX(${m})`;
+    inkTo($("endLine").querySelector(".hl"), m);
+    waterfallIn(W_endSub, t, 40.7, 36, 0.14);
+    const up = P(t, 41.0, 41.2);
+    $("endUrl").style.opacity = t >= 41.0 ? 1 : 0; $("endUrl").style.transform = `translateY(${(1 - p4out(up)) * 36}px)`;
+  }
+
+  placeCursor(t);
+}
+window.render = render;
+window.DURATION = 44.5;
+const qs = new URLSearchParams(location.search);
+if (qs.has("t")) render(parseFloat(qs.get("t")));
+else if (!qs.has("capture")) { const t0 = performance.now(); (function loop() { render(((performance.now() - t0) / 1000) % window.DURATION); requestAnimationFrame(loop); })(); }
+</script>
+</body>
+</html>
