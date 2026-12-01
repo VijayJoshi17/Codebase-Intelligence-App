@@ -2,6 +2,7 @@ import { AlertTriangle, Menu } from "lucide-react";
 import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ChatPanel } from "./components/ChatPanel";
 import { ExplorerPanel } from "./components/ExplorerPanel";
+import { ImpactPanel } from "./components/ImpactPanel";
 import { IndexingView } from "./components/IndexingView";
 import { LogoMark } from "./components/Logo";
 import { RepoHeader, type Tab, TABS } from "./components/RepoHeader";
@@ -177,6 +178,7 @@ export default function App() {
             )}
             <div className="view">
               {tab === "chat" && <ChatPanel repo={selected} />}
+              {tab === "impact" && <ImpactPanel repo={selected} />}
               {tab === "graph" && (
                 <Suspense fallback={<p className="muted inset">Loading graph</p>}>
                   <GraphPanel repo={selected} onOpenFile={openFile} />

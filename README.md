@@ -15,6 +15,8 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Repo map**: the most central files and their key classes and functions, ranked with PageRank over imports and calls (as in [aider](https://aider.chat/docs/repomap.html)). Broad questions like "how is this organised?" get the central files' code and the map. See [Repo map](#repo-map).
 - **Query expansion**: before searching, the model guesses the identifiers the answering code likely contains ("default retry settings" → `defaultRetryOptions`), which are searched with the question. See [Query expansion](#query-expansion).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
+- **Change impact analysis**: paste a diff or a GitHub pull request and see what it affects: the functions it changes, the code that calls them (callers of callers, up to six levels), the files that import a changed file, the tests that exercise it and the modules it reaches, with a risk grade and an optional review from the model. See [Change impact analysis](#change-impact-analysis).
+- **MCP server for coding agents**: Claude Code, Cursor and other MCP clients can search your indexed repositories, follow the call graph and run impact analysis through the same tools Deep mode uses. See [MCP server](#mcp-server).
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
 - **Chunk explorer**: browse every indexed file and see exactly how it was chunked.
 - **Multiple repos**: every indexed repo is listed and kept, with live indexing progress. Re-index or delete with one click.
@@ -130,6 +132,57 @@ Switch **Fast / Deep** under the question box. Deep mode runs a short research l
 3. It answers from what it read, and everything it read becomes the answer's sources. If it runs out of steps, the answer is written from the gathered evidence. If it tries to answer without looking anything up, a search runs first so the answer is grounded.
 
 Gemini and Ollama models with tool support (such as `qwen2.5-coder` and `llama3.1`) use native tool calling. Models without it fall back automatically to a plain-text JSON protocol. Deep answers take several model calls, so expect them to be a few times slower than Fast, especially with local models. Use Deep for multi-step questions like "how does a request get from the route to the database?".
+
+## Change impact analysis
+
+Open **Impact**, paste a pull request URL or the output of `git diff`, and click **Analyse**.
+
+1. The diff is parsed keeping the line numbers of the *old* side, because the index describes the code before the change.
+2. Each changed line is matched to the innermost function, method or class that contains it. An added line belongs to the symbol it was inserted into (an indented line added after a function's last statement counts as part of that function).
+3. The call graph is walked upwards breadth-first: code that calls a changed symbol (depth 1), code that calls *that* (depth 2), and so on, up to the depth you pick (3 by default, at most 6). Each affected symbol shows which call leads back to the change.
+4. Files that import a changed file are listed even where no call was resolved, and test files are picked out from both lists.
+5. A risk grade (low, medium or high) is worked out from how far the change reaches, how many modules it touches, whether deleted code is still called, and whether any tests cover it. The reasons are shown, so the grade can be checked rather than trusted.
+
+All of this is graph work on the existing index and takes milliseconds without a model. With **Write a review with the model** checked, the model also gets the diff, the code of the changed functions and of their direct callers, and writes a short review (what changed, what it affects, what could break, what to test) with citations you can click.
+
+Pull requests are fetched from the GitHub API (set `GITHUB_TOKEN` for private repositories or to avoid rate limits). Line numbers refer to the indexed commit, so for exact results index the branch the pull request is based on; a notice says when they differ.
+
+## MCP server
+
+`app/mcp_server.py` is a [Model Context Protocol](https://modelcontextprotocol.io) server that gives coding agents the same tools Deep mode uses, for every repository indexed in the app:
+
+| Tool | What it does |
+| --- | --- |
+| `list_repos` | The indexed repositories, with commit, size and languages |
+| `search_code` | Hybrid (vector + keyword) search over code and docs |
+| `find_symbol`, `read_symbol` | Look up and read functions, classes and methods by name |
+| `read_code` | Read a line range of a file |
+| `get_callers`, `get_callees` | Follow the call graph |
+| `repo_map`, `list_modules`, `list_files` | The most central files, the modules GraphRAG found, and the file list |
+| `analyze_impact` | [Change impact analysis](#change-impact-analysis) of a diff or pull request URL |
+
+Every tool takes an optional `repo` (`owner/name`); with one repository indexed it can be left out. The server reads the app's data directory directly, so the web app doesn't need to be running, and it only reads: index and re-index repositories in the web app, and the server picks them up on its next call. `search_code` needs the embedding model the repositories were indexed with (Ollama running, or the Gemini key set); the other tools work without any model.
+
+Add it to Claude Code (run from the repository root after `make install`):
+
+```bash
+claude mcp add codebase-intelligence -- "$PWD/.venv/bin/python" "$PWD/backend/run_mcp.py"
+```
+
+For Cursor, Claude Desktop and other clients, add the same command to their MCP configuration, for example:
+
+```json
+{
+  "mcpServers": {
+    "codebase-intelligence": {
+      "command": "/path/to/Codebase-Intelligence-App/.venv/bin/python",
+      "args": ["/path/to/Codebase-Intelligence-App/backend/run_mcp.py"]
+    }
+  }
+}
+```
+
+Set `DATA_DIR` in the server's environment if the app keeps its data somewhere other than `backend/data` (the Docker image uses `/data`). Run `make mcp` to start it by hand; it speaks MCP over stdin and stdout.
 
 ## Architecture
 
@@ -262,7 +315,8 @@ When the app runs in Docker and Ollama runs on your machine, set `OLLAMA_BASE_UR
    - *"Where is authentication handled?"*
    - *"How does routing work?"*
 3. Click any `file.py:12-40` citation in an answer to see those lines highlighted in the code.
-4. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
+4. Open **Impact** and paste a pull request or a diff to see which functions, tests and modules it affects.
+5. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
 
 ## Configuration
 
@@ -324,6 +378,7 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
 | `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
+| `POST` | `/api/repos/{id}/impact` | `{diff}` or `{pr_url}`, plus `max_depth` (1-6, default 3) and `explain`: NDJSON stream of one `impact` event with the report (changed symbols, affected callers with their depth, dependent files, tests, modules, risk and reasons), then the model's review as `token` events if `explain` is set, then `done` or `error` |
 | `POST` | `/api/repos/{id}/chat` | `{question, history, mode}` (`mode` is `fast` or `deep`; deep also streams a `step` event per tool call): NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
 
 ## Benchmark

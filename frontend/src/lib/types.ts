@@ -136,3 +136,49 @@ export interface GraphData {
 }
 
 export const BUSY_STATUSES: RepoStatus[] = ["queued", "cloning", "scanning", "embedding", "graphing"];
+
+// ---------- Change impact ----------
+export interface ImpactSymbol {
+  qualname: string;
+  kind: string;
+  path: string;
+  start: number;
+  end: number;
+  signature: string;
+}
+
+export interface ImpactReport {
+  files: {
+    path: string;
+    old_path: string | null;
+    status: "modified" | "added" | "deleted" | "renamed";
+    added: number;
+    removed: number;
+    indexed: boolean;
+    module: string | null;
+    symbols: string[];
+  }[];
+  changed: (ImpactSymbol & { lines_changed: number; callers: number; removed: boolean })[];
+  impacted: (ImpactSymbol & { depth: number; via: string; test: boolean })[];
+  dependent_files: string[];
+  tests: string[];
+  modules: string[];
+  risk: "low" | "medium" | "high";
+  risk_reasons: string[];
+  truncated: boolean;
+  pull_request: { number: number; title: string; url: string; base_sha: string | null; head_sha: string | null } | null;
+  stale_index: boolean;
+}
+
+export type ImpactEvent =
+  | { type: "impact"; report: ImpactReport }
+  | { type: "token"; text: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
+
+export interface ImpactRequest {
+  diff?: string;
+  pr_url?: string;
+  max_depth?: number;
+  explain?: boolean;
+}

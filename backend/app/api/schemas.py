@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.services.registry import RepoRecord
 
@@ -66,6 +66,23 @@ class ChatRequest(BaseModel):
     # fast: one GraphRAG retrieval pass. deep: an agent researches with tools first (slower).
     mode: Literal["fast", "deep"] = "fast"
     history: list[ChatMessage] = Field(default_factory=list, max_length=50)
+
+
+class ImpactRequest(BaseModel):
+    """A change to analyse: a pasted unified diff, or a GitHub pull request URL of this repository."""
+
+    diff: str | None = Field(None, max_length=2_000_000)
+    pr_url: str | None = Field(None, max_length=300)
+    # How many levels of callers to follow (1 = only code that calls the change directly).
+    max_depth: int = Field(3, ge=1, le=6)
+    # Also stream a plain-language review from the model after the report.
+    explain: bool = False
+
+    @model_validator(mode="after")
+    def _one_source(self) -> ImpactRequest:
+        if not (self.diff and self.diff.strip()) and not (self.pr_url and self.pr_url.strip()):
+            raise ValueError("Provide a diff or a pr_url.")
+        return self
 
 
 class SourceOut(BaseModel):

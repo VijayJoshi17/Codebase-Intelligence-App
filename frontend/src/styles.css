@@ -1937,3 +1937,258 @@ button.trace-summary:hover {
     display: none;
   }
 }
+
+/* ---------- Change impact ---------- */
+.impact {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.impact-intro h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 6px;
+}
+.impact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+}
+.impact-form .segmented {
+  align-self: flex-start;
+  flex: none;
+}
+.impact-form .segmented button {
+  flex: none;
+  white-space: nowrap;
+}
+.impact-form input[type="text"] {
+  background: var(--bg);
+}
+.impact-diff {
+  height: auto;
+  min-height: 180px;
+  max-height: 420px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 18px;
+  resize: vertical;
+  background: var(--bg);
+  white-space: pre;
+}
+.impact-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+.impact-options .button {
+  margin-left: auto;
+}
+.impact-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.impact-option select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.impact-option input[type="checkbox"] {
+  accent-color: var(--text);
+}
+.impact-report {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: peek-in 300ms var(--ease);
+}
+.impact-pr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.impact-pr a {
+  color: var(--text);
+}
+.impact-risk {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline-strong);
+  border-left-width: 3px;
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+.impact-risk-label {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.impact-risk ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.impact-risk.risk-high {
+  border-left-color: var(--negative);
+}
+.impact-risk.risk-high .impact-risk-label {
+  color: var(--negative);
+}
+.impact-risk.risk-medium {
+  border-left-color: var(--text-2);
+}
+.impact-risk.risk-low {
+  border-left-color: var(--positive);
+}
+.impact-risk.risk-low .impact-risk-label {
+  color: var(--positive);
+}
+.impact-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.impact-stats div {
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+}
+.impact-stats dt {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.impact-stats dd {
+  margin: 2px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.impact-section h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.impact-section h3 .muted {
+  font-weight: 400;
+  margin-left: 4px;
+}
+.impact-list,
+.impact-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.impact-list li,
+.impact-files li {
+  padding: 8px 12px;
+  border-top: 1px solid var(--hairline);
+}
+.impact-list li:first-child,
+.impact-files li:first-child {
+  border-top: none;
+}
+.impact-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.impact-files {
+  font-size: 12.5px;
+}
+.impact-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.impact-kind,
+.impact-note {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.impact-note {
+  margin-left: auto;
+}
+.impact-loc {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+}
+.impact-loc:hover {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+}
+.impact-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-tag);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.impact-modules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.impact-status {
+  display: inline-block;
+  min-width: 64px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.impact-status.status-added {
+  color: var(--positive);
+}
+.impact-status.status-deleted {
+  color: var(--negative);
+}
+@media (max-width: 720px) {
+  .impact-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .impact-note {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  /* Four views have to fit beside the GitHub link on a phone: drop the icons, keep the words. */
+  .page-actions .segmented {
+    min-width: 0;
+  }
+  .page-actions .segmented button {
+    padding: 0 6px;
+  }
+  .page-actions .segmented button .lucide {
+    display: none;
+  }
+}

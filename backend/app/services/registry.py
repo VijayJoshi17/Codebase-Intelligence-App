@@ -59,17 +59,27 @@ class RepoRegistry:
         self._records: dict[str, RepoRecord] = {}
         self._load()
 
-    def _load(self) -> None:
+    def _load(self, owner: bool = True) -> None:
         try:
             raw = json.loads(self.file.read_text())
         except (OSError, json.JSONDecodeError):
             return
         known = set(RepoRecord.__dataclass_fields__)
+        records = {}
         for item in raw.get("repos", []):
             record = RepoRecord(**{k: v for k, v in item.items() if k in known})
-            if record.is_busy:  # the server stopped mid-index
+            if owner and record.is_busy:  # the server stopped mid-index
                 record.status, record.message = "failed", "Indexing was interrupted. Re-index to try again."
-            self._records[record.id] = record
+            records[record.id] = record
+        self._records = records
+
+    def refresh(self) -> None:
+        """Re-read the file written by another process (the MCP server reads what the web app indexes).
+
+        Unlike loading at startup, a repository that is being indexed keeps its status.
+        """
+        with self._lock:
+            self._load(owner=False)
 
     def _save(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)

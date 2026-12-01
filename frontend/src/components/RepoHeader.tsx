@@ -1,11 +1,12 @@
-import { ExternalLink, FileText, MessageSquare, Network } from "lucide-react";
+import { ExternalLink, FileText, GitPullRequest, MessageSquare, Network } from "lucide-react";
 import { formatNumber, languageLabel } from "../lib/format";
 import type { Repo } from "../lib/types";
 
-export type Tab = "chat" | "graph" | "explorer";
+export type Tab = "chat" | "impact" | "graph" | "explorer";
 
 export const TABS: { id: Tab; label: string; icon: typeof MessageSquare }[] = [
   { id: "chat", label: "Ask", icon: MessageSquare },
+  { id: "impact", label: "Impact", icon: GitPullRequest },
   { id: "graph", label: "Graph", icon: Network },
   { id: "explorer", label: "Files", icon: FileText },
 ];

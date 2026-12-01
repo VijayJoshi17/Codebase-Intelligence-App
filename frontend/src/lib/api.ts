@@ -1,5 +1,5 @@
 import { readNdjson } from "./ndjson";
-import type { ChatEvent, ChatMode, Chunk, GraphData, Health, Repo, RepoFile } from "./types";
+import type { ChatEvent, ChatMode, Chunk, GraphData, Health, ImpactEvent, ImpactRequest, Repo, RepoFile } from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
@@ -62,5 +62,17 @@ export const api = {
     });
     if (!response.ok || !response.body) throw await errorFrom(response);
     yield* readNdjson<ChatEvent>(response.body);
+  },
+
+  /** What a diff or pull request affects: one `impact` event, then (with `explain`) the review as tokens. */
+  async *impact(id: string, body: ImpactRequest, signal?: AbortSignal): AsyncGenerator<ImpactEvent> {
+    const response = await fetch(`${BASE}/api/repos/${enc(id)}/impact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok || !response.body) throw await errorFrom(response);
+    yield* readNdjson<ImpactEvent>(response.body);
   },
 };
