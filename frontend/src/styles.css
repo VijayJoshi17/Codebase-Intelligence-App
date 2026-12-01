@@ -2192,3 +2192,238 @@ button.trace-summary:hover {
     display: none;
   }
 }
+
+/* ---------- Guided tour ---------- */
+.tour {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.tour-guide {
+  padding: 16px 18px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+}
+.tour-guide > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.tour-guide > header h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.tour-guide-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tour-guide-empty p {
+  flex: 1 1 280px;
+}
+.tour-stops {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tour-stops li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+}
+.tour-stops li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.tour-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.tour-stop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tour-path {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tour-path:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+.tour-reason {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.tour-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.tour-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-tag);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color var(--fast) var(--ease);
+}
+.tour-symbol:hover {
+  border-color: var(--text-3);
+}
+.tour-symbol-kind {
+  color: var(--hl-keyword);
+  font-size: 11px;
+}
+.tour-map-hint {
+  margin: -4px 0 8px;
+}
+.tour-map-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+  background: var(--bg-deep);
+}
+.tour-map {
+  display: block;
+  margin: 0 auto;
+  font-family: var(--font-sans);
+}
+.tour-edge {
+  fill: none;
+  stroke: var(--graph-edge);
+  transition: opacity var(--fast) var(--ease);
+}
+.tour-edge.on {
+  stroke: var(--accent);
+}
+.tour-edge.dim {
+  opacity: 0.35;
+}
+.tour-arrow {
+  fill: var(--graph-edge);
+}
+.tour-arrow.on {
+  fill: var(--accent);
+}
+.tour-node {
+  cursor: pointer;
+}
+.tour-node rect {
+  fill: var(--card);
+  stroke: var(--hairline-strong);
+  transition: stroke var(--fast) var(--ease);
+}
+.tour-node:hover rect {
+  stroke: var(--text-3);
+}
+.tour-node.on rect {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.tour-node:focus-visible {
+  outline: none;
+}
+.tour-node:focus-visible rect {
+  stroke: var(--accent);
+}
+.tour-node-title {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tour-node-meta {
+  fill: var(--text-3);
+  font-size: 11.5px;
+}
+.tour-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+.tour-module {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-card);
+  scroll-margin: 16px;
+  transition: border-color var(--fast) var(--ease);
+}
+.tour-module.on {
+  border-color: var(--accent);
+}
+.tour-module header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tour-module h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tour-module-summary {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.tour-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tour-files summary {
+  cursor: pointer;
+}
+.tour-files ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.tour-files .tour-path {
+  font-size: 12px;
+  color: var(--text-2);
+}
+@media (max-width: 720px) {
+  .tour-modules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

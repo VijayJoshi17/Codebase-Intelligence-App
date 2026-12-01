@@ -85,6 +85,11 @@ class ImpactRequest(BaseModel):
         return self
 
 
+class GuideRequest(BaseModel):
+    # Write a new guide even if one was already written for the indexed commit.
+    refresh: bool = False
+
+
 class SourceOut(BaseModel):
     id: str
     path: str

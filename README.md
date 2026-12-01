@@ -15,6 +15,7 @@ Ask natural-language questions about any GitHub repository. The app clones the r
 - **Repo map**: the most central files and their key classes and functions, ranked with PageRank over imports and calls (as in [aider](https://aider.chat/docs/repomap.html)). Broad questions like "how is this organised?" get the central files' code and the map. See [Repo map](#repo-map).
 - **Query expansion**: before searching, the model guesses the identifiers the answering code likely contains ("default retry settings" → `defaultRetryOptions`), which are searched with the question. See [Query expansion](#query-expansion).
 - **Hybrid retrieval**: vector search (cosine) and BM25 keyword search tuned for identifiers like `get_user_by_id`, merged with reciprocal-rank fusion and expanded with related files from the import graph.
+- **Guided tour for onboarding**: one page that shows where to start in a repository: the files to read first (entry points, then the most central files) with their key classes and functions, a map of the modules and which ones build on which, and an optional guide written by the model and saved per commit. See [Guided tour](#guided-tour).
 - **Change impact analysis**: paste a diff or a GitHub pull request and see what it affects: the functions it changes, the code that calls them (callers of callers, up to six levels), the files that import a changed file, the tests that exercise it and the modules it reaches, with a risk grade and an optional review from the model. See [Change impact analysis](#change-impact-analysis).
 - **MCP server for coding agents**: Claude Code, Cursor and other MCP clients can search your indexed repositories, follow the call graph and run impact analysis through the same tools Deep mode uses. See [MCP server](#mcp-server).
 - **Dependency graph**: an interactive map of which files import which. Imports are resolved per language: Python (absolute, relative, `src/` layout), JS/TS (relative paths, `index` files, `@/` aliases), Go, Java/Kotlin, C/C++ and Rust.
@@ -133,6 +134,16 @@ Switch **Fast / Deep** under the question box. Deep mode runs a short research l
 
 Gemini and Ollama models with tool support (such as `qwen2.5-coder` and `llama3.1`) use native tool calling. Models without it fall back automatically to a plain-text JSON protocol. Deep answers take several model calls, so expect them to be a few times slower than Fast, especially with local models. Use Deep for multi-step questions like "how does a request get from the route to the database?".
 
+## Guided tour
+
+Open **Tour** for an onboarding view of the repository, built from the index without a model:
+
+- **Read these first**: the most central source files from the [repo map](#repo-map), with up to two entry points (`main`, `cli`, `app`, `server`... files that use other files) leading. Each file says why it matters (how many files import it, how many it uses, which module it anchors) and lists its key public classes, functions and constants. Click a symbol to see its code, or a file to open it in **Files**.
+- **How it fits together**: the modules GraphRAG found, connected where one module's files import or call another's. Module graphs are full of cycles, so they're laid out like the first steps of a Sugiyama layout: a greedy ordering (Eades, Lin and Smyth) keeps the heaviest dependencies pointing one way, and each module sits above the modules it uses, with the foundations at the bottom. Tests, docs, examples and config-only modules are listed but kept out of the map.
+- **Modules**: each module's summary, the modules it uses and is used by, its key symbols and its files.
+
+**Write the guide** has the model read the README, the central files and the modules, and write a short onboarding guide: what the project is, how the code is organised, how the main path through it works, what to read in which order, and where to make common changes, with clickable citations. It's saved for the indexed commit, so it's written once and opens instantly afterwards; **Rewrite** makes a new one, and re-indexing a new commit starts fresh.
+
 ## Change impact analysis
 
 Open **Impact**, paste a pull request URL or the output of `git diff`, and click **Analyse**.
@@ -159,6 +170,7 @@ Pull requests are fetched from the GitHub API (set `GITHUB_TOKEN` for private re
 | `read_code` | Read a line range of a file |
 | `get_callers`, `get_callees` | Follow the call graph |
 | `repo_map`, `list_modules`, `list_files` | The most central files, the modules GraphRAG found, and the file list |
+| `onboarding_tour` | The [guided tour](#guided-tour) as text: the files to read first and the modules with what each depends on |
 | `analyze_impact` | [Change impact analysis](#change-impact-analysis) of a diff or pull request URL |
 
 Every tool takes an optional `repo` (`owner/name`); with one repository indexed it can be left out. The server reads the app's data directory directly, so the web app doesn't need to be running, and it only reads: index and re-index repositories in the web app, and the server picks them up on its next call. `search_code` needs the embedding model the repositories were indexed with (Ollama running, or the Gemini key set); the other tools work without any model.
@@ -315,8 +327,9 @@ When the app runs in Docker and Ollama runs on your machine, set `OLLAMA_BASE_UR
    - *"Where is authentication handled?"*
    - *"How does routing work?"*
 3. Click any `file.py:12-40` citation in an answer to see those lines highlighted in the code.
-4. Open **Impact** and paste a pull request or a diff to see which functions, tests and modules it affects.
-5. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
+4. Open **Tour** to see where to start: the files to read first and how the modules depend on each other.
+5. Open **Impact** and paste a pull request or a diff to see which functions, tests and modules it affects.
+6. Open **Graph** to see the modules GraphRAG found, with their summaries, and how files connect. Click a module to highlight its files. Open **Files** to see how each file was split.
 
 ## Configuration
 
@@ -378,6 +391,8 @@ The sidebar footer shows the active provider and model, with a green or red dot.
 | `GET` | `/api/repos/{id}/files` | Indexed files |
 | `GET` | `/api/repos/{id}/chunks?path=` | Chunks for one file |
 | `GET` | `/api/repos/{id}/graph` | Dependency graph, each file's module, and the module summaries |
+| `GET` | `/api/repos/{id}/tour` | The guided tour: `stops` (files to read first with their key symbols), `modules` (with `layer`, `depends_on`, `used_by`), module `edges`, and the saved `guide` for the indexed commit, if any |
+| `POST` | `/api/repos/{id}/tour/guide` | `{refresh}`: NDJSON stream of the written guide as `token` events, then `done` or `error`. Served from the saved copy unless `refresh` is set |
 | `POST` | `/api/repos/{id}/impact` | `{diff}` or `{pr_url}`, plus `max_depth` (1-6, default 3) and `explain`: NDJSON stream of one `impact` event with the report (changed symbols, affected callers with their depth, dependent files, tests, modules, risk and reasons), then the model's review as `token` events if `explain` is set, then `done` or `error` |
 | `POST` | `/api/repos/{id}/chat` | `{question, history, mode}` (`mode` is `fast` or `deep`; deep also streams a `step` event per tool call): NDJSON stream of `sources` (code chunks and module summaries used), `token`, then `done` or `error` events |
 

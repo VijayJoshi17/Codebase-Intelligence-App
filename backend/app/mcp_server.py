@@ -27,6 +27,7 @@ from app.services.container import Services
 from app.services.impact import DEFAULT_DEPTH, impact_for_repo, render_report
 from app.services.registry import RepoRecord
 from app.services.repo_url import parse_repo_url
+from app.services.tour import build_tour, render_tour
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ INSTRUCTIONS = """Codebase Intelligence has indexed GitHub repositories into a c
 
 Use list_repos first to see which repositories are available; pass one as `repo` (owner/name) to the other tools. With only one repository indexed, `repo` can be left out.
 
+- An unfamiliar repository: onboarding_tour first.
 - Questions about structure: repo_map, then list_modules.
 - A named function, class or method: find_symbol or read_symbol, then get_callers / get_callees.
 - A concept or behaviour: search_code, then read_code on the best hits.
@@ -151,6 +153,11 @@ class CodeIndex:
         )
         return f"Impact of the change on {record.full_name}:\n\n" + render_report(report, limit=60)
 
+    def tour(self, repo: str | None) -> str:
+        record = self.resolve(repo)
+        tour = build_tour(self.services.knowledge.load(record.id), self.services.graphs.load(record.id))
+        return f"Guided tour of {record.full_name}:\n\n" + render_tour(tour)
+
 
 def build_server(index: CodeIndex):
     from mcp.server.mcpserver import MCPServer
@@ -221,6 +228,13 @@ def build_server(index: CodeIndex):
     def list_files(folder: str | None = None, repo: str | None = None) -> str:
         """List indexed files, optionally only those under a folder such as 'src/app/api'."""
         return call(index.run, "list_files", repo, folder=folder)
+
+    @server.tool(annotations=read_only)
+    def onboarding_tour(repo: str | None = None) -> str:
+        """An onboarding overview of a repository: the files to read first (entry points, then the most
+        central files) with their key classes and functions, and the modules with what each depends on.
+        A good first call in an unfamiliar codebase."""
+        return call(index.tour, repo)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=True))
     def analyze_impact(

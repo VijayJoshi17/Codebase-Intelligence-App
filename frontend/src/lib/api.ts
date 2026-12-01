@@ -1,5 +1,5 @@
 import { readNdjson } from "./ndjson";
-import type { ChatEvent, ChatMode, Chunk, GraphData, Health, ImpactEvent, ImpactRequest, Repo, RepoFile } from "./types";
+import type { ChatEvent, ChatMode, Chunk, GraphData, GuideEvent, Health, ImpactEvent, ImpactRequest, Repo, RepoFile, Tour } from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 
@@ -44,6 +44,7 @@ export const api = {
   deleteRepo: (id: string) => request<void>(`/api/repos/${enc(id)}`, { method: "DELETE" }),
   files: (id: string) => request<RepoFile[]>(`/api/repos/${enc(id)}/files`),
   chunks: (id: string, path: string) => request<Chunk[]>(`/api/repos/${enc(id)}/chunks?path=${enc(path)}`),
+  tour: (id: string) => request<Tour>(`/api/repos/${enc(id)}/tour`),
   graph: (id: string, includeIsolated = false) =>
     request<GraphData>(`/api/repos/${enc(id)}/graph?include_isolated=${includeIsolated}`),
 
@@ -62,6 +63,18 @@ export const api = {
     });
     if (!response.ok || !response.body) throw await errorFrom(response);
     yield* readNdjson<ChatEvent>(response.body);
+  },
+
+  /** The written onboarding guide (generated once per indexed commit; `refresh` writes a new one). */
+  async *guide(id: string, refresh = false, signal?: AbortSignal): AsyncGenerator<GuideEvent> {
+    const response = await fetch(`${BASE}/api/repos/${enc(id)}/tour/guide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh }),
+      signal,
+    });
+    if (!response.ok || !response.body) throw await errorFrom(response);
+    yield* readNdjson<GuideEvent>(response.body);
   },
 
   /** What a diff or pull request affects: one `impact` event, then (with `explain`) the review as tokens. */

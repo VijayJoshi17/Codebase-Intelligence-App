@@ -8,6 +8,7 @@ import { LogoMark } from "./components/Logo";
 import { RepoHeader, type Tab, TABS } from "./components/RepoHeader";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarResizer, useSidebarWidth } from "./components/SidebarResizer";
+import { TourPanel } from "./components/TourPanel";
 import { Welcome } from "./components/Welcome";
 import { useRepos } from "./hooks/useRepos";
 import { api } from "./lib/api";
@@ -178,6 +179,7 @@ export default function App() {
             )}
             <div className="view">
               {tab === "chat" && <ChatPanel repo={selected} />}
+              {tab === "tour" && <TourPanel repo={selected} onOpenFile={openFile} />}
               {tab === "impact" && <ImpactPanel repo={selected} />}
               {tab === "graph" && (
                 <Suspense fallback={<p className="muted inset">Loading graph</p>}>
