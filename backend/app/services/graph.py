@@ -155,11 +155,21 @@ def _js_targets(file: SourceFile, index: _RepoIndex) -> list[str]:
         else:
             continue  # bare specifier = npm package
         for base in bases:
-            resolved = index.resolve_path(base, _JS_EXTENSIONS)
+            resolved = index.resolve_path(base, _JS_EXTENSIONS) or _ts_source_for_js(base, index)
             if resolved:
                 targets.append(resolved)
                 break
     return targets
+
+
+# TypeScript ESM (moduleResolution node16/nodenext) imports the compiled name: `./options.js` means
+# `./options.ts`. Map the JS extension to the TS sources it is compiled from.
+_JS_TO_TS = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
+
+
+def _ts_source_for_js(base: str, index: _RepoIndex) -> str | None:
+    stem, ext = posixpath.splitext(base)
+    return index.resolve_path(stem, _JS_TO_TS[ext]) if ext in _JS_TO_TS else None
 
 
 _GO_BLOCK_RE = re.compile(r"import\s*\(([^)]*)\)", re.S)

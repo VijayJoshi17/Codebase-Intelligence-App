@@ -50,6 +50,27 @@ def test_js_relative_index_and_alias_imports():
     assert graph["src/components/Button.tsx"]["imports"] == ["src/util.ts"]
 
 
+def test_typescript_esm_imports_with_js_extension():
+    # TypeScript ESM projects import "./options.js" for the source file "./options.ts".
+    graph = build_graph(
+        _files(
+            {
+                "source/index.ts": "import Ky from './core/Ky.js';\nexport type {Options} from './types/options.js';\n",
+                "source/core/Ky.ts": "import {type Options} from '../types/options.js';\nimport {render} from './view.jsx';\n",
+                "source/core/view.tsx": "",
+                "source/types/options.ts": "",
+                "source/legacy.mjs": "import x from './esm.mjs';\nimport y from './shim.js';\n",
+                "source/esm.mjs": "",
+                "source/shim.js": "",
+            }
+        )
+    )
+    assert graph["source/index.ts"]["imports"] == ["source/core/Ky.ts", "source/types/options.ts"]
+    assert graph["source/core/Ky.ts"]["imports"] == ["source/types/options.ts", "source/core/view.tsx"]
+    # Real .js/.mjs files still resolve to themselves.
+    assert graph["source/legacy.mjs"]["imports"] == ["source/esm.mjs", "source/shim.js"]
+
+
 def test_go_java_c_rust():
     graph = build_graph(
         _files(

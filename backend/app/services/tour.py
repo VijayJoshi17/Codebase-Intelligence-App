@@ -214,7 +214,7 @@ def _reason(path: str, entry: bool, imported_by: int, imports: int, community: C
     if imports:
         parts.append(f"uses {imports} other file{'s' if imports != 1 else ''}")
     if community:
-        parts.append(f"core of {community.title}")
+        parts.append(f"part of {community.title}")
     text = ", ".join(parts) or "central to the code graph"
     return text[0].upper() + text[1:]
 

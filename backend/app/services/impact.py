@@ -468,7 +468,7 @@ def _grade(changed, impacted, dependents, modules, tests, files) -> tuple[str, l
         reasons.append("no tests call or import the changed code")
         score += 1
     elif tests:
-        reasons.append(f"{len(tests)} test file{'s' if len(tests) != 1 else ''} cover it")
+        reasons.append(f"{len(tests)} test file{'s cover' if len(tests) != 1 else ' covers'} it")
     if not changed and not dependents:
         reasons.append("no indexed function or file depends on the changed lines")
     risk = "high" if score >= 4 else "medium" if score >= 2 else "low"

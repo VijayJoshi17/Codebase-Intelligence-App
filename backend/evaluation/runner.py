@@ -23,7 +23,7 @@ from app.core.errors import AppError, ConfigurationError
 from app.services.cloning import cloned_repo
 from app.services.container import Services, build_services
 from app.services.generation import stream_answer
-from app.services.llm import OllamaProvider, build_provider
+from app.services.llm import OllamaProvider, OpenAICompatibleProvider, build_provider
 from app.services.repo_url import parse_repo_url
 from evaluation import metrics
 from evaluation.dataset import Dataset, Question
@@ -74,6 +74,11 @@ def generation_status(settings: Settings) -> tuple[bool, str | None]:
                 False,
                 f"Ollama model '{settings.generation_model}' is not installed (ollama pull {settings.generation_model})",
             )
+        return True, None
+    if isinstance(provider, OpenAICompatibleProvider):
+        # Its status() also checks the Ollama embedding model, which --embedder minilm doesn't need.
+        if not settings.openai_api_key:
+            return False, "Set OPENAI_API_KEY (for OpenRouter, a key from openrouter.ai/keys)."
         return True, None
     status = provider.status()
     return status.ready, status.message
